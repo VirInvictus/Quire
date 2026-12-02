@@ -610,3 +610,5 @@ excluded), pandoc as a bundled engine, and WebKitGTK as a preview pane
     pairs; a twice-tagged line is no longer added twice); and
     quire-cli --json escapes control characters as RFC 8259
     \uXXXX, so standard parsers accept the output.
+- [x] **Post-1.0: vir-gtk 1.5.0 (v1.5.7, 2026-12-02).**
+    Adopted the shared raised background tone for pressed buttons.

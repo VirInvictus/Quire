@@ -9,9 +9,12 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-11-16, v1.5.6)
+## Where this stands (updated 2026-12-02, v1.5.7)
 
-v1.5.6 shipped and tagged: the audit's third tranche - result
+v1.5.7 pins vir-gtk 1.5.0. Pressed buttons use the shared raised
+background tone in place of the red flash.
+
+v1.5.6 shipped the audit's third tranche - result
 semantics (an overflowing total fails OutOfRange instead of
 crashing the renderer; tomorrow/yesterday compose inline and the
 mixed skeleton keeps date words around an operator; multi-tag

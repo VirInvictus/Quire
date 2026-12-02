@@ -2,14 +2,11 @@
 
 Newest first.
 
-## v1.5.7 (2026-11-20)
+## v1.5.7 (2026-12-02)
 
-- vir-gtk lock moved 1.4.3 → 1.5.0 (`d37ef6e`): the shared base
-  sheet's checked/active default went quiet (upstream issue #1; state
-  display stops spending the accent). Quire restates no button state
-  rules and has no checked-toggle surfaces, so the only observable
-  delta is every button's press flash going from the dragonRed paint
-  to the quiet raised-tone lift. No code changes of Quire's own.
+- Updated vir-gtk from 1.4.3 to 1.5.0 (`d37ef6e`). Pressing a
+  button now shows a raised background tone in place of the red
+  flash (vir-gtk issue #1). The lock update landed on November 20.
 
 ## v1.5.6 (2026-11-16)
 

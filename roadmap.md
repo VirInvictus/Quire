@@ -612,3 +612,7 @@ excluded), pandoc as a bundled engine, and WebKitGTK as a preview pane
     \uXXXX, so standard parsers accept the output.
 - [x] **Post-1.0: vir-gtk 1.5.0 (v1.5.7, 2026-12-02).**
     Adopted the shared raised background tone for pressed buttons.
+- [x] **Post-1.0: numeric validation (v1.5.8, 2026-12-02).**
+    Reject non-finite unit results and quantity totals as out of
+    range (#12). Reject scientific literals before unit or mixed
+    evaluation can reinterpret them (#14).

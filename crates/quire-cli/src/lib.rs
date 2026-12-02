@@ -102,6 +102,20 @@ mod tests {
     }
 
     #[test]
+    fn json_reports_non_finite_bridge_results_as_line_errors() {
+        let out = render_json("7\nx = exp(1000)\nanswer\ntotal");
+        assert_eq!(
+            out,
+            concat!(
+                "{\"lines\":[{\"n\":1,\"raw\":\"7\",\"answer\":\"7\"},",
+                "{\"n\":2,\"raw\":\"x = exp(1000)\",\"answer\":\"result out of range\"},",
+                "{\"n\":3,\"raw\":\"answer\",\"answer\":\"7\"},",
+                "{\"n\":4,\"raw\":\"total\",\"answer\":\"14\"}]}\n"
+            )
+        );
+    }
+
+    #[test]
     fn json_escapes_quotes_and_control_characters() {
         let out = render_json("note: said \"hello\"\n");
         assert!(out.contains("said \\\"hello\\\""), "{out}");

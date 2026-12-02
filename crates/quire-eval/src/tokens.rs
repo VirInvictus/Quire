@@ -71,6 +71,24 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, QuireError> {
                     }
                     i += 1;
                 }
+                // Keep an exponent-shaped suffix with the number so
+                // the prose and unit paths cannot reinterpret it.
+                if matches!(b.get(i), Some(b'e' | b'E')) {
+                    let mut exponent_start = i + 1;
+                    if matches!(b.get(exponent_start), Some(b'+' | b'-')) {
+                        exponent_start += 1;
+                    }
+                    let digits = b[exponent_start..]
+                        .iter()
+                        .take_while(|byte| byte.is_ascii_digit())
+                        .count();
+                    if digits != 0 {
+                        return Err(QuireError::new(
+                            (start, exponent_start + digits),
+                            ErrKind::BadNumber,
+                        ));
+                    }
+                }
                 let text = &src[start..i];
                 let bad = || QuireError::new((start, i), ErrKind::BadNumber);
                 if dots > 1 || text.ends_with('.') {

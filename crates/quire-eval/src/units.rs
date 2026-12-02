@@ -18,6 +18,8 @@ use numbat::module_importer::BuiltinModuleImporter;
 use numbat::resolver::CodeSource;
 use numbat::value::Value;
 
+use crate::error::ErrKind;
+
 // The prelude costs 30-170 ms to interpret (release/debug) — far too
 // much for a per-keystroke evaluation pass. One master context loads
 // it once per process; each pass clones it (~0.2-0.8 ms) and mutates
@@ -151,17 +153,22 @@ impl Bridge {
         self.fns.contains(name)
     }
 
-    /// Interpret one compiled line, returning its value. Errors come
-    /// back as their first message line, ready for an error cell.
-    pub fn eval(&self, source: &str) -> Result<Value, String> {
+    /// Interpret one compiled line, rejecting non-finite quantities
+    /// before they can become sheet results or seed later lines.
+    pub fn eval(&self, source: &str) -> Result<Value, ErrKind> {
         MASTER.with(|master| {
             let mut ctx = master.clone().unwrap();
             match ctx.interpret(source, CodeSource::Internal) {
+                Ok((_, numbat::InterpreterResult::Value(Value::Quantity(q))))
+                    if !q.unsafe_value().to_f64().is_finite() =>
+                {
+                    Err(ErrKind::OutOfRange)
+                }
                 Ok((_, numbat::InterpreterResult::Value(v))) => Ok(v),
                 Ok((_, numbat::InterpreterResult::Continue)) => {
-                    Err("the line produced no value".into())
+                    Err(ErrKind::Unit("the line produced no value".into()))
                 }
-                Err(e) => Err(first_line(&e.to_string())),
+                Err(e) => Err(ErrKind::Unit(first_line(&e.to_string()))),
             }
         })
     }
@@ -308,7 +315,10 @@ mod tests {
     fn dimension_mismatch_is_an_error_message() {
         let b = bridge();
         let err = b.eval("3 kg + 5 m").expect_err("must fail");
-        assert!(err.contains("Mass") && err.contains("Length"), "{err}");
+        assert!(
+            matches!(&err, ErrKind::Unit(message) if message.contains("Mass") && message.contains("Length")),
+            "{err}"
+        );
     }
 
     #[test]

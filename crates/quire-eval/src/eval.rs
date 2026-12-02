@@ -465,10 +465,7 @@ fn eval_reference(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Opti
                         ctx.subtotal.push(num.clone());
                         Some(num.outcome())
                     }
-                    Err(message) => Some(Outcome::Failed(QuireError::new(
-                        (0, 0),
-                        ErrKind::Unit(message),
-                    ))),
+                    Err(kind) => Some(Outcome::Failed(QuireError::new((0, 0), kind))),
                 };
             }
             None => return None,
@@ -1191,7 +1188,7 @@ fn bridge_eval(
             ctx.subtotal.push(num);
             Outcome::Quantity(v)
         }
-        Err(message) => Outcome::Failed(QuireError::new((0, 0), ErrKind::Unit(message))),
+        Err(kind) => Outcome::Failed(QuireError::new((0, 0), kind)),
     }
 }
 
@@ -1354,7 +1351,7 @@ fn record_tags(ctx: &mut Ctx, tags: &[String], num: Num) {
 fn finish_sum(sum: &Sum, bridge: &mut Option<Bridge>) -> Result<Num, Fail> {
     match sum {
         // a subtotal that overflowed f64 fails the line as out of
-        // range, exactly like `1e308 * 10` - it used to ride into the
+        // range, exactly like `10^309` - it used to ride into the
         // renderer as infinity and crash the process
         Sum::S(s) if s.is_finite() => Ok(Num::S(*s)),
         Sum::S(_) => Err(Fail::Err(QuireError::new((0, 0), ErrKind::OutOfRange))),
@@ -1382,7 +1379,7 @@ fn sum_by_bridge(items: &[Num], bridge: &mut Option<Bridge>) -> Result<Num, Fail
     bridge
         .eval(&source)
         .map(Num::Q)
-        .map_err(|message| Fail::Err(QuireError::new((0, 0), ErrKind::Unit(message))))
+        .map_err(|kind| Fail::Err(QuireError::new((0, 0), kind)))
 }
 
 fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num, Fail> {
@@ -2565,7 +2562,7 @@ f(5)
     fn subtotal_overflow_fails_the_total_not_the_process() {
         // two largest-finite literals sum past f64::MAX: the total
         // used to carry infinity into the renderer and panic the
-        // process; now it fails as out of range, like `1e308 * 10`
+        // process; now it fails as out of range, like `10^309`
         let big = "9".repeat(308);
         let sheet = format!("{big}\n{big}\ntotal\n");
         let lines = evaluate_sheet(&sheet);
@@ -2580,6 +2577,73 @@ f(5)
             &lines[2].outcome,
             Some(Outcome::Failed(e)) if e.kind == ErrKind::OutOfRange
         ));
+    }
+
+    #[test]
+    fn non_finite_bridge_results_leave_sheet_state_untouched() {
+        for bad in ["exp(1000)", "ln(0)", "sqrt(-1)", "sqrt(-1 m^2)"] {
+            let sheet = format!("x = 7 @a\nx = {bad} @a\ntotal @a\nanswer\nx\ntotal\n1 + 1");
+            let lines = evaluate_sheet(&sheet);
+            assert!(
+                matches!(&lines[1].outcome, Some(Outcome::Failed(e)) if e.kind == ErrKind::OutOfRange),
+                "{bad}: {:?}",
+                lines[1].outcome
+            );
+            for (i, expected) in [(2, 7.0), (3, 7.0), (4, 7.0), (5, 21.0), (6, 2.0)] {
+                assert_eq!(lines[i].outcome, Some(Outcome::Value(expected)), "{bad}");
+            }
+        }
+
+        let lines = evaluate_sheet("7\nx = exp(1000)\nx\nanswer\ntotal");
+        assert_eq!(lines[2].outcome, None);
+        assert_eq!(lines[3].outcome, Some(Outcome::Value(7.0)));
+        assert_eq!(lines[4].outcome, Some(Outcome::Value(14.0)));
+    }
+
+    #[test]
+    fn non_finite_quantity_totals_fail_as_out_of_range() {
+        let sheet = "10^308 m @a\n10^308 m @a\ntotal @a\ntotal * 2\ntotal";
+        let lines = evaluate_sheet(sheet);
+        for line in &lines[..2] {
+            assert!(matches!(line.outcome, Some(Outcome::Quantity(_))));
+        }
+        for line in &lines[2..] {
+            assert!(
+                matches!(&line.outcome, Some(Outcome::Failed(e)) if e.kind == ErrKind::OutOfRange),
+                "{:?}",
+                line.outcome
+            );
+        }
+    }
+
+    #[test]
+    fn scientific_literals_fail_before_sheet_routing() {
+        for input in [
+            "1e3",
+            "1E3",
+            "1e-3",
+            "1E+3 m",
+            ".5e2",
+            "1e3 m",
+            "1e3m",
+            "sqrt(1e3)",
+            "x = 1e3",
+        ] {
+            assert_eq!(err_of(input), ErrKind::BadNumber, "{input}");
+        }
+        let input = "x = 1E+3 m";
+        let error = tokenize(input).expect_err("exponent notation is malformed");
+        assert_eq!(&input[error.span.0..error.span.1], "1E+3");
+        let lines = evaluate_sheet("7\nx = 1e3\nx\nanswer\ntotal");
+        assert_eq!(lines[2].outcome, None);
+        assert_eq!(lines[3].outcome, Some(Outcome::Value(7.0)));
+        assert_eq!(lines[4].outcome, Some(Outcome::Value(14.0)));
+        assert_eq!(show("2pi"), "6.28319");
+        assert_eq!(show("2 tickets"), "2");
+        assert_eq!(show("1.5 + .5"), "2");
+        assert_eq!(show("2e"), "5.43656");
+        let lines = evaluate_sheet("e3 = 4\n2 * e3");
+        assert_eq!(lines[1].outcome, Some(Outcome::Value(8.0)));
     }
 
     #[test]

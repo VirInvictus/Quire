@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v1.5.8 (2026-12-02)
+
+- Fixed (#12): unit-engine functions such as `sqrt(-1)` now show
+  "result out of range" when they produce infinity or NaN. Failed
+  assignments leave the previous binding, `answer`, and subtotals
+  intact. Overflowing quantity totals report the same error.
+- Fixed (#14): scientific notation such as `1e3` or `1e-3 m` now shows
+  "malformed number" on expression lines. The number is checked
+  before unit or mixed-line evaluation can change its meaning.
+
 ## v1.5.7 (2026-12-02)
 
 - Updated vir-gtk from 1.4.3 to 1.5.0 (`d37ef6e`). Pressing a

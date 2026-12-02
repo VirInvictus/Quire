@@ -9,8 +9,10 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-02, v1.5.7)
+## Where this stands (updated 2026-12-02, v1.5.8)
 
+v1.5.8 rejects non-finite bridge quantities and malformed
+scientific literals before they can affect sheet state.
 v1.5.7 pins vir-gtk 1.5.0. Pressed buttons use the shared raised
 background tone in place of the red flash.
 
@@ -242,6 +244,10 @@ value accumulating under Unreleased.
   form total both reject a non-finite subtotal as OutOfRange, and
   format_number/format_number_with guard non-finite as defense in
   depth (the renderer used to panic on `"inf".split_once('e')`).
+- Bridge::eval rejects non-finite quantities as OutOfRange before
+  assignments, references, or totals can store them. The tokenizer
+  rejects a decimal glued to an exponent marker and digits as
+  BadNumber before any fallback can discard or reinterpret it.
 - apply_ref_plan applies relabels through refs::apply_relabels - a
   SIMULTANEOUS rename (pull every relabeled entry before
   reinserting). The mortgage template's consecutive derivation refs

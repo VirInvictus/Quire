@@ -31,7 +31,7 @@ pub enum ErrKind {
     NoAnswer,
     /// Division by zero.
     DivideByZero,
-    /// A result that is not finite (`1e308 * 10`).
+    /// A numeric result that is not finite (`10^309`).
     OutOfRange,
     /// A unit-engine message for a line the unit path took (the
     /// engine's own first message line; see spec.md "Unit

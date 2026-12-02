@@ -63,6 +63,13 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.5.8" date="2026-12-02">
+      <description>
+        <p>Unit functions and totals report infinity and NaN as
+        errors. Scientific notation is flagged as a malformed
+        number before it can change worksheet results.</p>
+      </description>
+    </release>
     <release version="1.5.7" date="2026-12-02">
       <description>
         <p>Updated vir-gtk to 1.5.0. Pressing a button now shows a

@@ -386,8 +386,13 @@ line-model sheet, where every line evaluates on its own.
 ## Evaluation semantics (Phase 1)
 
 - **Numbers.** Decimal literals (`12`, `3.50`). No scientific
-  notation and no digit separators in v1. A `$` immediately before a
-  number is decoration: `$1200` is the number 1200 (currency is
+  notation and no digit separators in v1. A decimal followed by
+  `e` or `E` and exponent digits, with an optional exponent sign,
+  is a malformed number. An expression line reports the error at
+  the literal, before unit or mixed-line evaluation. Use `*` for a
+  product with an exponent-shaped name, as in `2 * e3`.
+  A `$` immediately before a number is decoration: `$1200` is the
+  number 1200 (currency is
   ISO-code syntax, `50 USD -> EUR`; see Recurring amounts).
 - **Math functions.** The engine's functions - `sqrt`, `log10`,
   `ln`, `sin`, `cos`, `exp`, `abs`, and the rest of the prelude -
@@ -433,9 +438,9 @@ line-model sheet, where every line evaluates on its own.
   itself. A line that merely uses `total` (such as `total * 2`) is an
   ordinary expression line: its result joins the sum like any other.
 - **Errors.** Division by zero, unknown names, malformed expressions.
-  A result that is not finite (`1e308 * 10`, or a `total` whose sum
-  overflows) fails its line as out of range - infinity is never a
-  value. An error belongs to its line only.
+  Infinity and NaN fail their line as out of range, including results
+  from unit-engine functions and overflowing totals. A failed result
+  leaves bindings, `answer`, and both plain and tagged subtotals intact.
 
 ### Results
 

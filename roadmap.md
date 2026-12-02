@@ -616,3 +616,6 @@ excluded), pandoc as a bundled engine, and WebKitGTK as a preview pane
     Reject non-finite unit results and quantity totals as out of
     range (#12). Reject scientific literals before unit or mixed
     evaluation can reinterpret them (#14).
+- [x] **Post-1.0: CLI output and stats (v1.5.9, 2026-12-02).**
+    Handle closed stdout pipes and report stats from the
+    evaluation that produced the answers (#13, #15).

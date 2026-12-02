@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "quire"
-version = "1.5.8"
+version = "1.5.9"
 dependencies = [
  "attohttpc",
  "gtk4",
@@ -1126,14 +1126,14 @@ dependencies = [
 
 [[package]]
 name = "quire-cli"
-version = "1.5.8"
+version = "1.5.9"
 dependencies = [
  "quire-eval",
 ]
 
 [[package]]
 name = "quire-eval"
-version = "1.5.8"
+version = "1.5.9"
 dependencies = [
  "numbat",
 ]

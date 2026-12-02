@@ -9,8 +9,10 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-02, v1.5.8)
+## Where this stands (updated 2026-12-02, v1.5.9)
 
+v1.5.9 handles CLI stdout errors and reuses the results of one
+evaluation for both CLI output and statistics.
 v1.5.8 rejects non-finite bridge quantities and malformed
 scientific literals before they can affect sheet state.
 v1.5.7 pins vir-gtk 1.5.0. Pressed buttons use the shared raised
@@ -62,8 +64,9 @@ agent-friendly CLI shipped in v1.4.0 as `quire-cli`.)
 
 ## Stack
 
-- Rust 2024, two-crate workspace: `crates/quire-eval` (engine; no
-  GTK, no I/O dependencies) and `crates/quire` (the GTK4 app).
+- Rust 2024 workspace: `crates/quire-eval` (engine with no GTK or
+  I/O dependencies), `crates/quire` (GTK4 app), and
+  `crates/quire-cli` (headless CLI).
 - The engine embeds `numbat` (default-features off: no network code,
   no plotly) as the unit layer behind spec.md "Unit expressions".
   This raises the workspace Rust floor to numbat's 1.88. Bridge

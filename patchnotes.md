@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v1.5.9 (2026-12-02)
+
+- Fixed (#13): `quire-cli` exits quietly when a downstream command
+  closes its output pipe. Other stdout errors report a diagnostic
+  and exit with status 1.
+- Fixed (#15): `quire-cli --stats` reports the passes from the same
+  sheet evaluation that produced the plain-text or JSON output.
+
 ## v1.5.8 (2026-12-02)
 
 - Fixed (#12): unit-engine functions such as `sqrt(-1)` now show

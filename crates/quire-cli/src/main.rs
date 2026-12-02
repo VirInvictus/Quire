@@ -2,7 +2,7 @@
 //! the work; this binary only routes a file (or stdin) and picks the
 //! output shape.
 
-use std::io::Read;
+use std::io::{self, ErrorKind, Read, Write};
 
 const USAGE: &str = "usage: quire-cli [--json] [--stats] [file]\n \
 reads a .quire sheet (or any text file; `-` or no file means stdin)\n \
@@ -18,7 +18,7 @@ fn main() {
             "--json" => json = true,
             "--stats" => stats = true,
             "-h" | "--help" => {
-                print!("{USAGE}");
+                write_stdout(USAGE);
                 return;
             }
             _ if arg.starts_with('-') && arg != "-" => {
@@ -35,7 +35,7 @@ fn main() {
     let text = match file.as_deref() {
         None | Some("-") => {
             let mut buf = String::new();
-            if std::io::stdin().read_to_string(&mut buf).is_err() {
+            if io::stdin().read_to_string(&mut buf).is_err() {
                 eprintln!("quire-cli: stdin is not valid UTF-8");
                 std::process::exit(2);
             }
@@ -46,20 +46,39 @@ fn main() {
             std::process::exit(2);
         }),
     };
-    let out = if json {
-        quire_cli::render_json(&text)
+    let (out, stats) = if stats {
+        let (out, stats) = quire_cli::render_with_stats(&text, json);
+        (out, Some(stats))
+    } else if json {
+        (quire_cli::render_json(&text), None)
     } else {
-        quire_cli::render_column(&text)
+        (quire_cli::render_column(&text), None)
     };
-    print!("{out}");
-    if stats {
-        let (lines, s) = quire_eval::evaluate_sheet_stats(&text);
+    if !write_stdout(&out) {
+        return;
+    }
+    if let Some(s) = stats {
         eprintln!(
             "quire-cli: {} lines, {} passes{}",
             s.lines,
             s.passes,
             if s.capped { " (CAP HIT)" } else { "" }
         );
-        let _ = lines;
+    }
+}
+
+/// Return false when a reader closed its pipe early.
+fn write_stdout(text: &str) -> bool {
+    let mut stdout = io::stdout().lock();
+    match stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => true,
+        Err(err) if err.kind() == ErrorKind::BrokenPipe => false,
+        Err(err) => {
+            eprintln!("quire-cli: stdout: {err}");
+            std::process::exit(1);
+        }
     }
 }

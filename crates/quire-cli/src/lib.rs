@@ -2,12 +2,36 @@
 //! column as plain text or JSON, for terminals and agents. Pure
 //! functions over the engine; the binary is the thin part.
 
+use quire_eval::{LineOutcome, SheetStats, evaluate_sheet, evaluate_sheet_stats};
+
+/// Render a sheet and report its fixed-point statistics.
+pub fn render_with_stats(sheet: &str, json: bool) -> (String, SheetStats) {
+    render_with(sheet, json, evaluate_sheet_stats)
+}
+
+fn render_with(
+    sheet: &str,
+    json: bool,
+    evaluate: impl FnOnce(&str) -> (Vec<LineOutcome>, SheetStats),
+) -> (String, SheetStats) {
+    let (outcomes, stats) = evaluate(sheet);
+    let out = if json {
+        format_json(sheet, &outcomes)
+    } else {
+        format_column(sheet, &outcomes)
+    };
+    (out, stats)
+}
+
 /// The whole sheet with its answers column as text: raw lines padded
 /// to the widest line, the rendered answer two spaces right of it.
 /// Lines without answers (prose, headings, blanks) print alone, so
 /// the output round-trips the sheet's shape.
 pub fn render_column(sheet: &str) -> String {
-    let outcomes = quire_eval::evaluate_sheet(sheet);
+    format_column(sheet, &evaluate_sheet(sheet))
+}
+
+fn format_column(sheet: &str, outcomes: &[LineOutcome]) -> String {
     let raws: Vec<&str> = sheet.lines().collect();
     let width = raws.iter().map(|r| r.chars().count()).max().unwrap_or(0);
     let mut out = String::new();
@@ -29,7 +53,10 @@ pub fn render_column(sheet: &str) -> String {
 /// and `answer` (omitted when the line has no result). Hand-rolled
 /// escaping keeps the crate stdlib-only.
 pub fn render_json(sheet: &str) -> String {
-    let outcomes = quire_eval::evaluate_sheet(sheet);
+    format_json(sheet, &evaluate_sheet(sheet))
+}
+
+fn format_json(sheet: &str, outcomes: &[LineOutcome]) -> String {
     let raws: Vec<&str> = sheet.lines().collect();
     let mut out = String::from("{\"lines\":[");
     for (i, line) in outcomes.iter().enumerate() {
@@ -76,6 +103,19 @@ mod tests {
     use super::*;
 
     const SHEET: &str = "milk = 3.50\nmilk * 2\n\njust words\n";
+
+    #[test]
+    fn stats_evaluate_the_sheet_once_in_each_output_mode() {
+        for json in [false, true] {
+            let mut calls = 0;
+            let (_, stats) = render_with("&2 + 1\n5\n", json, |sheet| {
+                calls += 1;
+                evaluate_sheet_stats(sheet)
+            });
+            assert_eq!(calls, 1, "json={json}");
+            assert_eq!(stats.passes, 3);
+        }
+    }
 
     #[test]
     fn column_preserves_the_sheet_shape() {

@@ -81,8 +81,8 @@ numbers render plain, and the answers column shows `cabinets = 2400`,
   red cell for the full message
 - `quire-cli`: a sheet in, its answers column out - as text or JSON,
   for terminals, scripts, and agents (`--stats` reports the
-  fixed-point pass count); `QUIRE_DEBUG=1` turns on the app's
-  per-burst diagnostics
+  fixed-point pass count of the displayed evaluation on stderr).
+  `QUIRE_DEBUG=1` turns on the app's per-burst diagnostics
 - Wayland-native GTK4, no libadwaita, Kanagawa-themed through
   [vir-gtk](https://github.com/VirInvictus/vir-gtk), bundled JetBrains
   Mono

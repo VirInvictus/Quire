@@ -121,6 +121,10 @@ schemes under `~/.local/share/quire/`; nothing else is assumed of the
 system. The install and the startup extraction are independent:
 either alone gives a working Quire.
 
+## Reporting issues
+
+Use the [issue tracker](https://github.com/VirInvictus/Quire/issues) for reproducible defects. Include the project version, relevant environment details and reproduction steps; remove credentials and private data from logs or examples.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

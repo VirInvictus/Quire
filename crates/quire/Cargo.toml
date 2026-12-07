@@ -14,7 +14,7 @@ gtk4 = { version = "0.11", features = ["v4_10"] }
 sourceview5 = "0.11"
 # the ECB reference-rate fetch (the same client numbat's own fetch
 # uses: blocking, rustls webpki roots, no tokio)
-attohttpc = { version = "0.27", default-features = false, features = [
-    "tls-rustls-webpki-roots",
+attohttpc = { version = "0.31", default-features = false, features = [
+    "tls-rustls-webpki-roots-ring",
 ] }
 vir-gtk = { git = "https://github.com/VirInvictus/vir-gtk.git", branch = "main" }

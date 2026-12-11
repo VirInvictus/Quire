@@ -2,6 +2,11 @@
 
 Newest first.
 
+## Unreleased
+
+- Documentation: put open roadmap decisions first and reconcile the
+  Soulver parity register with shipped behavior.
+
 ## v1.5.9 (2026-12-02)
 
 - Fixed (#13): `quire-cli` exits quietly when a downstream command

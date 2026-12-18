@@ -9,8 +9,17 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.5.10)
+## Where this stands (updated 2026-12-18, v1.5.11)
 
+v1.5.11 repairs the unit-bridge family: datetimes seed as parseable
+`datetime(...)` calls (stored datetime variables and `&N` refs to
+datetime lines compose), `&N` substitution parenthesizes, skips
+comments, and follows the scalar path's blank default (prose targets
+and cycles stay blank; self-refs report the scalar message in one
+pass), mixed prose lines never grow bridge-error cells and digit-led
+mixed lines carry tags, and bridged functions capture sheet variables
+(callees emit before callers) while literal-pattern clauses compile to
+one guarded definition or refuse the unit path cleanly.
 v1.5.10 repairs the script-test net (a genuine backward reference and
 two-hop chain in line-refs.quire, mixed-line expectations in the
 runner, a Phase 6-9 hostile corpus), stops large finite values
@@ -268,6 +277,18 @@ value accumulating under Unreleased.
   chain the relabel plan; a sequential keyed apply collapses the
   mark table onto one orphaned mark (Brandon's &26/&27/&28/&27 bug,
   v1.5.2).
+- numbat resolves a seeded fn body's names at the fn's OWN
+  definition: a body calling a fn defined later in the emitted source
+  fails with "Unknown identifier", which the bridge refuses and the
+  scalar error then masks (the v1.5.11 transitive-capture bug looked
+  like `unknown name kg`). bridge_eval seeds callees before callers
+  through fn_emit_order's post-order walk - alphabetical or sheet
+  order both fail; the definition order in the SHEET is irrelevant.
+  The same walk refuses what that engine cannot seed: mutually
+  recursive definition cycles (self-recursion compiles - numbat
+  registers the fn before its body) and one fn called at two arities
+  on one line (one numbat signature per name; the guard compiles the
+  demanded arity and the scalar selector's definition-order walk).
 - The debug surface: evaluate_sheet_stats (lines, passes, capped)
   and quire-cli --stats on the CLI side; QUIRE_DEBUG=1 on the app
   side eprints per-burst lines/passes/cap/elapsed/column-px/over-

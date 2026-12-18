@@ -51,10 +51,13 @@ enum Num {
 
 impl Num {
     /// The parseable source this binding seeds into the unit engine.
+    /// Quantities keep the polished display; a datetime serializes
+    /// as a `datetime(...)` call (its display form is not numbat
+    /// source).
     fn source(&self) -> String {
         match self {
             Num::S(v) => units::scalar_source(*v),
-            Num::Q(v) => units::render(v),
+            Num::Q(v) => units::value_source(v),
         }
     }
 
@@ -390,7 +393,7 @@ fn run_pass(
         ctx.line = line.number;
         let outcome = match line.kind {
             LineKind::Expression => eval_line(&line.raw, &mut ctx, bridge),
-            LineKind::Text => mixed_line(&line.raw, &mut ctx, bridge),
+            LineKind::Text => mixed_line(&line.raw, &[], &mut ctx, bridge),
             LineKind::Reference => eval_reference(&line.raw, &mut ctx, bridge),
             LineKind::Heading => {
                 // headings section the plain math; tag sums are
@@ -535,10 +538,15 @@ fn eval_line(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Option<Ou
             // bridge (implicit multiplication lets value-unit shapes
             // parse now, so the failure surfaces here instead of at
             // the parse). Not bridge-known, or the bridge refused:
-            // the mixed skeleton keeps its shot.
-            unit_line(raw, &toks, &e, &tags, ctx, bridge)
-                .or_else(|| mixed_line(raw, ctx, bridge))
-                .unwrap_or(Outcome::Failed(e))
+            // the mixed skeleton keeps its shot. An unresolved `&N`
+            // answers nothing this pass.
+            match unit_line(raw, &toks, &e, &tags, ctx, bridge) {
+                Bridged::Answered(outcome) => outcome,
+                Bridged::Blank => return None,
+                Bridged::Refused => {
+                    mixed_line(raw, &tags, ctx, bridge).unwrap_or(Outcome::Failed(e))
+                }
+            }
         }
         Err(Fail::Err(e)) => Outcome::Failed(e),
         Err(Fail::Reroute) => {
@@ -566,7 +574,12 @@ fn eval_line(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Option<Ou
 /// subtracts); unknown names drop as prose; anything that does not
 /// fully evaluate leaves the line as prose (a missed calculation
 /// beats a false error, and mixed failures are silent by design).
-fn mixed_line(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Option<Outcome> {
+fn mixed_line(
+    raw: &str,
+    tags: &[String],
+    ctx: &mut Ctx,
+    bridge: &mut Option<Bridge>,
+) -> Option<Outcome> {
     // sentence-terminal punctuation is prose glue: a lab-notebook
     // line ends with a period without losing its answer (spec.md
     // "Mixed lines")
@@ -590,6 +603,9 @@ fn mixed_line(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Option<O
     // reverse percent phrases preempt the skeleton (spec.md
     // "Reverse percents"): their `of` must never become a multiply
     if let Some(outcome) = reverse_percent(&toks, ctx, bridge) {
+        if let Outcome::Value(v) = &outcome {
+            record_tags(ctx, tags, Num::S(*v));
+        }
         return Some(outcome);
     }
     // the skeleton: drop prose idents, map word operators. A line
@@ -710,11 +726,17 @@ fn mixed_line(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Option<O
         if well_formed {
             let skeleton = kept.iter().map(token_text).collect::<Vec<_>>().join(" ");
             match bridge_eval(&skeleton, &kept, ctx, bridge) {
-                Outcome::Failed(e) if !bridge_error_is_unknown(&e) => {
-                    return Some(Outcome::Failed(e))
+                // mixed failures are silent by design (spec.md "Mixed
+                // lines"): any bridge refusal or unit error leaves the
+                // line as prose - a missed calculation beats a false
+                // error, and mixed lines never grow error cells
+                Bridged::Answered(outcome @ (Outcome::Quantity(_) | Outcome::Value(_))) => {
+                    if let Outcome::Quantity(v) = &outcome {
+                        record_tags(ctx, tags, Num::Q(v.clone()));
+                    }
+                    return Some(outcome);
                 }
-                outcome @ (Outcome::Quantity(_) | Outcome::Value(_)) => return Some(outcome),
-                _ => {}
+                Bridged::Answered(Outcome::Failed(_)) | Bridged::Blank | Bridged::Refused => {}
             }
         }
     }
@@ -723,7 +745,7 @@ fn mixed_line(raw: &str, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Option<O
     // expression path, so a prose remnant like `5 milk` with milk
     // bound stays prose (spec.md "Operators")
     let stmt = parse_strict(&kept).ok()?;
-    match eval_stmt(&stmt, &[], ctx, bridge) {
+    match eval_stmt(&stmt, tags, ctx, bridge) {
         Ok(Some(num)) => Some(num.outcome()),
         _ => None,
     }
@@ -866,8 +888,10 @@ fn reverse_percent(
 /// lets value-unit shapes parse on the scalar path now, so this
 /// catches what the parse-failed route used to. Keyword- and
 /// percent-carrying lines stay scalar (the routing rule). A bridge
-/// refusal returns None so the caller's scalar funnel - mixed-line
-/// silence included - stands untouched.
+/// refusal reports `Refused` so the caller's scalar funnel -
+/// mixed-line silence included - stands untouched, and an unresolved
+/// `&N` reports `Blank` so the line answers nothing this pass
+/// instead of wearing the scalar error.
 fn unit_line(
     raw: &str,
     toks: &[crate::tokens::Token],
@@ -875,9 +899,9 @@ fn unit_line(
     tags: &[String],
     ctx: &mut Ctx,
     bridge: &mut Option<Bridge>,
-) -> Option<Outcome> {
+) -> Bridged {
     let ErrKind::UnknownName(name) = &e.kind else {
-        return None;
+        return Bridged::Refused;
     };
     let known = bridge
         .as_ref()
@@ -887,20 +911,20 @@ fn unit_line(
             .iter()
             .any(|t| matches!(t.tok, Tok::Total | Tok::Answer | Tok::Of | Tok::Percent))
     {
-        return None;
+        return Bridged::Refused;
     }
     match bridge_eval(raw, toks, ctx, bridge) {
-        Outcome::Quantity(v) => {
-            record_tags(ctx, tags, Num::Q(v.clone()));
-            Some(Outcome::Quantity(v))
-        }
         // the bridge read the line and found a real unit error (a
         // dimension clash, a bad conversion): that message beats the
         // scalar path's "unknown name". Only an unknown-identifier
-        // refusal falls back - the line carries a name the bridge
-        // cannot seed, and the mixed skeleton keeps its shot
-        Outcome::Failed(e) if !bridge_error_is_unknown(&e) => Some(Outcome::Failed(e)),
-        _ => None,
+        // refusal comes back as `Refused` - the line carries a name
+        // the bridge cannot seed, and the mixed skeleton keeps its
+        // shot
+        Bridged::Answered(Outcome::Quantity(v)) => {
+            record_tags(ctx, tags, Num::Q(v.clone()));
+            Bridged::Answered(Outcome::Quantity(v))
+        }
+        other => other,
     }
 }
 
@@ -1007,19 +1031,36 @@ fn declined_line(
             .iter()
             .any(|t| matches!(&t.tok, Tok::Ident(n) if matches!(ctx.vars.get(n), Some(Num::Q(_))))));
     if routable {
-        return Some(match bridge_eval(raw, toks, ctx, bridge) {
-            Outcome::Quantity(v) => {
+        return match bridge_eval(raw, toks, ctx, bridge) {
+            Bridged::Answered(Outcome::Quantity(v)) => {
                 record_tags(ctx, tags, Num::Q(v.clone()));
-                Outcome::Quantity(v)
+                Some(Outcome::Quantity(v))
             }
-            other => other,
-        });
+            // the bridge read the line: its outcome stands, whatever
+            // it is
+            Bridged::Answered(other) => Some(other),
+            // an unresolved &N: the line answers nothing this pass,
+            // and the re-pass fills it in if the target ever answers
+            Bridged::Blank => None,
+            // the bridge could not seed the line: the caller's own
+            // failure stands, and the mixed skeleton keeps its shot
+            Bridged::Refused => match fail {
+                Fail::Err(e) => {
+                    Some(mixed_line(raw, tags, ctx, bridge).unwrap_or(Outcome::Failed(e)))
+                }
+                Fail::Reroute => Some(Outcome::Failed(QuireError::new(
+                    (0, 0),
+                    ErrKind::Unit(NO_UNIT_SUPPORT.into()),
+                ))),
+                Fail::Null => None,
+            },
+        };
     }
     match fail {
         // last resort: the mixed-line skeleton. Pure prose stays
         // silent; digit-led prose ("2 tickets to the show") can now
         // answer with its leading math
-        Fail::Err(e) => Some(mixed_line(raw, ctx, bridge).unwrap_or(Outcome::Failed(e))),
+        Fail::Err(e) => Some(mixed_line(raw, tags, ctx, bridge).unwrap_or(Outcome::Failed(e))),
         Fail::Reroute => Some(Outcome::Failed(QuireError::new(
             (0, 0),
             ErrKind::Unit(NO_UNIT_SUPPORT.into()),
@@ -1044,24 +1085,46 @@ fn strip_dollar_decoration(text: &str) -> String {
     out
 }
 
+/// The bridge's verdict on a line: it answered (a quantity, or an
+/// honest unit error the caller surfaces), the line carries an
+/// unresolved `&N` and stays blank this pass (the re-pass fills it
+/// in if the target ever answers, spec.md "Line references"), or it
+/// carries a name the bridge cannot seed and the caller's own
+/// fallback stands (spec.md "Unit expressions" routing).
+enum Bridged {
+    Answered(Outcome),
+    Blank,
+    Refused,
+}
+
 fn bridge_eval(
     raw: &str,
     toks: &[crate::tokens::Token],
     ctx: &mut Ctx,
     bridge: &mut Option<Bridge>,
-) -> Outcome {
+) -> Bridged {
     let Some(bridge) = bridge else {
-        return Outcome::Failed(QuireError::new(
+        return Bridged::Answered(Outcome::Failed(QuireError::new(
             (0, 0),
             ErrKind::Unit(NO_UNIT_SUPPORT.into()),
-        ));
+        )));
     };
 
-    // `&N` refs translate to the referenced line's rendered value.
-    // The `$` decoration strips first, and textually: a rendered
-    // money rate (`1200 $/month`) may legitimately re-introduce a
-    // `$` the engine reads natively, so the order is not cosmetic.
-    let mut translated = strip_dollar_decoration(raw);
+    // The engine's comment character is `#`, the sheet's is `//`:
+    // the scalar tokenizer strips comments before parsing, so the
+    // compiled line must too, or numbat reads `// 46.5` as division.
+    // The split runs FIRST: a `&N` inside a trailing comment is the
+    // user's prose, never a reference.
+    let body = raw.split("//").next().unwrap_or(raw);
+
+    // `&N` refs translate to the referenced line's value as
+    // parseable source, parenthesized so substitution never changes
+    // the line's precedence or dimensions (`2 / &1` over a rate
+    // divides by the whole quantity). The `$` decoration strips
+    // before the scan, and textually: a rendered money rate
+    // (`1200 $/month`) may legitimately re-introduce a `$` the
+    // engine reads natively, so the order is not cosmetic.
+    let mut translated = strip_dollar_decoration(body);
     let mut scan = 0usize;
     while let Some(at) = translated[scan..].find('&') {
         let at = scan + at;
@@ -1075,41 +1138,48 @@ fn bridge_eval(
         }
         let end = at + 1 + digits.len();
         let n: u32 = digits.parse().unwrap_or(u32::MAX);
+        // self-reference: the scalar path's message, settled in one
+        // pass (spec.md "Line references")
+        if (n as usize) == ctx.line {
+            return Bridged::Answered(Outcome::Failed(QuireError::new(
+                (at, end),
+                ErrKind::BadLineRef(format!(
+                    "line {n} is this line; a reference must point elsewhere"
+                )),
+            )));
+        }
         let replacement = match ctx.outcomes.get(&(n as usize)) {
-            Some(Outcome::Value(v)) => Some(format!("{v}")),
-            Some(Outcome::Quantity(v)) => Some(crate::units::render(v)),
+            Some(Outcome::Value(v)) => format!("({v})"),
+            Some(Outcome::Quantity(v)) => {
+                format!("({})", crate::units::value_source(v))
+            }
             // a failed target poisons the ref (spec.md "Line
             // references"): the target answered, so no re-pass can
             // change anything - surface its error instead of a false
             // "no result", and leave the unresolved set alone
-            Some(Outcome::Failed(e)) => return Outcome::Failed(e.clone()),
-            None => None,
-        };
-        let Some(replacement) = replacement else {
-            ctx.saw_unresolved_targets.insert(n);
-            return Outcome::Failed(QuireError::new(
-                (at, end),
-                ErrKind::BadLineRef(format!("line {n} has no result")),
-            ));
+            Some(Outcome::Failed(e)) => return Bridged::Answered(Outcome::Failed(e.clone())),
+            // no result yet: the line answers blank this pass, and
+            // the re-pass fills it in from below if the target ever
+            // answers - the scalar path's blank default (spec.md
+            // "Line references"), never a red error cell
+            None => {
+                ctx.saw_unresolved_targets.insert(n);
+                return Bridged::Blank;
+            }
         };
         translated.replace_range(at..end, &replacement);
         scan = at + replacement.len();
     }
     let raw = &translated;
-
-    // The engine's comment character is `#`, the sheet's is `//`:
-    // the scalar tokenizer strips comments before parsing, so the
-    // compiled line must too, or numbat reads `// 46.5` as division.
-    let raw = raw.split("//").next().unwrap_or(raw);
     if raw.trim().is_empty() {
         // a pure-comment body reaching the bridge means the scalar
         // path never saw tokens for it; nothing to evaluate
-        return Outcome::Failed(QuireError::new(
+        return Bridged::Answered(Outcome::Failed(QuireError::new(
             (0, 0),
             ErrKind::UnexpectedEol {
                 expected: "an expression",
             },
-        ));
+        )));
     }
     let mut source = String::new();
     // function definitions seed as numbat `fn`s, but ONLY the ones
@@ -1117,35 +1187,78 @@ fn bridge_eval(
     // single fn named after a numbat builtin poison every routed
     // line. Bodies must be pure arithmetic (no `total`/`answer`),
     // and numbat's dimension checking makes them work on quantities
-    // for free (spec.md "Functions": engine scope)
-    let mut needed: std::collections::BTreeSet<String> = toks
-        .iter()
-        .filter_map(|t| match &t.tok {
-            Tok::Ident(n) if ctx.fns.contains_key(n) => Some(n.clone()),
-            _ => None,
-        })
-        .collect();
-    let mut expanded: std::collections::BTreeSet<String> = Default::default();
-    while let Some(name) = needed.iter().next().cloned() {
-        needed.remove(&name);
-        if !expanded.insert(name.clone()) {
-            continue;
+    // for free (spec.md "Functions": engine scope). numbat resolves
+    // a body's names at the fn's own definition, so the emit order
+    // is a post-order walk from the line's calls: callees first,
+    // deterministically through the sorted token and callee sets.
+    // The walk also settles each fn's demanded arity (the line's own
+    // calls first, then every body's calls) so one numbat signature
+    // compiles per fn, and refuses what that engine cannot seed:
+    // mutual recursion, and one fn called at two arities.
+    let mut demands = match demanded_arities(toks) {
+        Ok(demands) => demands,
+        Err(reason) => {
+            return Bridged::Answered(Outcome::Failed(QuireError::new(
+                (0, 0),
+                ErrKind::Unit(reason),
+            )));
         }
-        if let Some(clauses) = ctx.fns.get(&name) {
-            for (_, body) in clauses {
-                collect_callees(body, &mut needed);
+    };
+    let mut emit_order: Vec<String> = Vec::new();
+    let mut visited: std::collections::BTreeSet<String> = Default::default();
+    let mut on_stack: std::collections::BTreeSet<String> = Default::default();
+    for t in toks {
+        if let Tok::Ident(n) = &t.tok
+            && ctx.fns.contains_key(n)
+            && let Err(reason) = fn_emit_order(
+                n,
+                &ctx.fns,
+                &mut demands,
+                &mut visited,
+                &mut on_stack,
+                &mut emit_order,
+            )
+        {
+            return Bridged::Answered(Outcome::Failed(QuireError::new(
+                (0, 0),
+                ErrKind::Unit(reason),
+            )));
+        }
+    }
+    // a body may read sheet variables (spec.md "Functions": the body
+    // also sees sheet variables defined above): collect the free
+    // idents of every seeded body, excluding its own parameters, so
+    // the capture resolves - `scale(x) = x * k` with `k = 2` seeded
+    // above answers `10 kg` on a unit line. The seeds precede the
+    // `fn` definitions so numbat resolves them lexically.
+    let mut body_free: std::collections::BTreeSet<String> = Default::default();
+    for name in &emit_order {
+        if let Some(clauses) = ctx.fns.get(name) {
+            for (params, body) in clauses {
+                collect_free_names(body, params, &mut body_free);
             }
         }
     }
-    for name in &expanded {
+    for name in &body_free {
+        let Some(num) = ctx.vars.get(name) else {
+            continue;
+        };
+        source.push_str(&format!("let {name} = {}\n", num.source()));
+    }
+    for name in &emit_order {
         if let Some(clauses) = ctx.fns.get(name) {
-            for (params, body) in clauses {
-                if let Some(body_source) = numbat_source(body) {
-                    source.push_str(&format!(
-                        "fn {name}({}) = {body_source}\n",
-                        params.join(", ")
-                    ));
+            match compile_fn_clauses(name, clauses, demands.get(name).copied()) {
+                FnSource::Emit(fn_source) => source.push_str(&fn_source),
+                // literal-pattern clauses that cannot ride the unit
+                // path refuse the line with the bridge's own message,
+                // never numbat's raw parser error (spec.md "Functions")
+                FnSource::ScalarOnly(reason) => {
+                    return Bridged::Answered(Outcome::Failed(QuireError::new(
+                        (0, 0),
+                        ErrKind::Unit(reason),
+                    )));
                 }
+                FnSource::Skip => {}
             }
         }
     }
@@ -1186,28 +1299,360 @@ fn bridge_eval(
             }
             ctx.answer = Some(num.clone());
             ctx.subtotal.push(num);
-            Outcome::Quantity(v)
+            Bridged::Answered(Outcome::Quantity(v))
         }
-        Err(kind) => Outcome::Failed(QuireError::new((0, 0), kind)),
+        Err(kind) => {
+            let e = QuireError::new((0, 0), kind);
+            // an unknown-identifier refusal means "a name the bridge
+            // cannot seed": the caller's fallback stands (the mixed
+            // skeleton, the scalar error). Anything else is a real
+            // unit error and surfaces on its own line.
+            if bridge_error_is_unknown(&e) {
+                Bridged::Refused
+            } else {
+                Bridged::Answered(Outcome::Failed(e))
+            }
+        }
     }
 }
 
 /// The names a function body calls, for transitive fn seeding.
-fn collect_callees(expr: &Expr, out: &mut std::collections::BTreeSet<String>) {
-    match expr {
-        Expr::Call(name, args, _) => {
-            out.insert(name.clone());
-            for arg in args {
-                collect_callees(arg, out);
+/// The arity each sheet function is called with on this line, read
+/// off the tokens: an ident followed by `(` opens a call whose
+/// top-level commas count its arguments (a nested call's commas sit
+/// behind deeper parens). One numbat signature compiles per fn name,
+/// so a fn demanded at two arities on one line refuses the line.
+fn demanded_arities(toks: &[crate::tokens::Token]) -> Result<HashMap<String, usize>, String> {
+    struct Open {
+        name: String,
+        depth: usize,
+        commas: usize,
+        saw_inner: bool,
+    }
+    let mut out: HashMap<String, usize> = HashMap::new();
+    let mut open: Vec<Open> = Vec::new();
+    let mut depth = 0usize;
+    let mut prev_ident: Option<String> = None;
+    for t in toks {
+        let is_inner = open.last().is_some_and(|o| depth == o.depth);
+        if is_inner && let Some(o) = open.last_mut() {
+            o.saw_inner = true;
+        }
+        match &t.tok {
+            Tok::Ident(n) => prev_ident = Some(n.clone()),
+            Tok::LParen => {
+                depth += 1;
+                let name = prev_ident.take().unwrap_or_default();
+                open.push(Open {
+                    name,
+                    depth,
+                    commas: 0,
+                    saw_inner: false,
+                });
+            }
+            Tok::RParen => {
+                depth = depth.saturating_sub(1);
+                if let Some(o) = open.pop()
+                    && !o.name.is_empty()
+                {
+                    let arity = if o.saw_inner { o.commas + 1 } else { 0 };
+                    match out.get(&o.name) {
+                        Some(existing) if *existing != arity => {
+                            return Err(format!(
+                                "function {} is called at two arities and stays scalar-only on the unit path",
+                                o.name
+                            ));
+                        }
+                        _ => {
+                            out.insert(o.name, arity);
+                        }
+                    }
+                }
+            }
+            Tok::Comma => {
+                if is_inner && let Some(o) = open.last_mut() {
+                    o.commas += 1;
+                }
+                prev_ident = None;
+            }
+            _ => {
+                prev_ident = None;
             }
         }
-        Expr::Neg(_, inner) | Expr::Pct(_, inner) => collect_callees(inner, out),
+    }
+    Ok(out)
+}
+
+/// The calls a body makes with their arities, in source order:
+/// `(name, args.len())` per `Call` node, recursing through arguments
+/// and wrappers. Unlike `collect_callees` this keeps duplicates, so
+/// one body calling a fn at two arities is visible to the walk.
+fn collect_calls(expr: &Expr, out: &mut Vec<(String, usize)>) {
+    match expr {
+        Expr::Call(name, args, _) => {
+            out.push((name.clone(), args.len()));
+            for arg in args {
+                collect_calls(arg, out);
+            }
+        }
+        Expr::Neg(_, inner) | Expr::Pct(_, inner) => collect_calls(inner, out),
         Expr::Bin(_, l, r, _) => {
-            collect_callees(l, out);
-            collect_callees(r, out);
+            collect_calls(l, out);
+            collect_calls(r, out);
         }
         _ => {}
     }
+}
+
+/// A literal clause's variable slots bind the call's arguments
+/// positionally; inside the guarded fn those arguments carry the
+/// general clause's parameter names, so the clause's own variable
+/// names rename to their positional counterparts (a `Call` head is a
+/// function name, never a parameter).
+fn rename_slot_params(expr: &Expr, slots: &[String], gparams: &[String]) -> Expr {
+    match expr {
+        Expr::Name(n, span) => match slots.iter().position(|s| s == n) {
+            Some(i) => Expr::Name(gparams[i].clone(), *span),
+            None => expr.clone(),
+        },
+        Expr::Neg(span, inner) => {
+            Expr::Neg(*span, Box::new(rename_slot_params(inner, slots, gparams)))
+        }
+        Expr::Pct(span, inner) => {
+            Expr::Pct(*span, Box::new(rename_slot_params(inner, slots, gparams)))
+        }
+        Expr::Bin(op, l, r, span) => Expr::Bin(
+            *op,
+            Box::new(rename_slot_params(l, slots, gparams)),
+            Box::new(rename_slot_params(r, slots, gparams)),
+            *span,
+        ),
+        Expr::Call(name, args, span) => Expr::Call(
+            name.clone(),
+            args.iter()
+                .map(|a| rename_slot_params(a, slots, gparams))
+                .collect(),
+            *span,
+        ),
+        _ => expr.clone(),
+    }
+}
+
+/// The unit-path emit order for one line's transitive function set:
+/// a post-order depth-first walk from `name`, so every callee's
+/// definition precedes its caller (numbat resolves a body's names at
+/// the fn's own definition). The visited set keeps the walk
+/// deterministic and the on-stack set detects cycles: numbat
+/// registers a fn before elaborating its body, so self-recursion
+/// compiles but a cycle through other functions cannot seed. The
+/// walk also settles each fn's demanded arity; an Err carries the
+/// user-facing reason the line cannot seed.
+fn fn_emit_order(
+    name: &str,
+    fns: &HashMap<String, Vec<(Vec<String>, Expr)>>,
+    demands: &mut HashMap<String, usize>,
+    visited: &mut std::collections::BTreeSet<String>,
+    on_stack: &mut std::collections::BTreeSet<String>,
+    order: &mut Vec<String>,
+) -> Result<(), String> {
+    if on_stack.contains(name) {
+        return Err(format!(
+            "function {name} is mutually recursive and stays scalar-only on the unit path"
+        ));
+    }
+    if !visited.insert(name.to_string()) {
+        return Ok(());
+    }
+    on_stack.insert(name.to_string());
+    let result = (|| {
+        if let Some(clauses) = fns.get(name) {
+            let mut calls: Vec<(String, usize)> = Vec::new();
+            for (_, body) in clauses {
+                collect_calls(body, &mut calls);
+            }
+            for (callee, arity) in &calls {
+                if !fns.contains_key(callee) {
+                    continue;
+                }
+                match demands.get(callee) {
+                    Some(existing) if *existing != *arity => {
+                        return Err(format!(
+                            "function {callee} is called at two arities and stays scalar-only on the unit path"
+                        ));
+                    }
+                    Some(_) => {}
+                    None => {
+                        demands.insert(callee.clone(), *arity);
+                    }
+                }
+            }
+            for (callee, _) in &calls {
+                if !fns.contains_key(callee) {
+                    continue;
+                }
+                // numbat registers a fn before elaborating its body,
+                // so a body calling itself compiles; only a cycle
+                // through OTHER functions cannot seed
+                if callee == name {
+                    continue;
+                }
+                fn_emit_order(callee, fns, demands, visited, on_stack, order)?;
+            }
+        }
+        Ok(())
+    })();
+    on_stack.remove(name);
+    result?;
+    order.push(name.to_string());
+    Ok(())
+}
+
+/// The free sheet-variable idents of a function body: `Name` sites
+/// that are not the clause's own parameters (parameters shadow, so
+/// `twice(x) = x * 2` captures nothing even when a sheet variable
+/// `x` exists). Callee heads are `Call` nodes and never appear here.
+fn collect_free_names(
+    expr: &Expr,
+    params: &[String],
+    out: &mut std::collections::BTreeSet<String>,
+) {
+    match expr {
+        Expr::Name(n, _) if !params.iter().any(|p| p == n) => {
+            out.insert(n.clone());
+        }
+        Expr::Neg(_, inner) | Expr::Pct(_, inner) => collect_free_names(inner, params, out),
+        Expr::Bin(_, l, r, _) => {
+            collect_free_names(l, params, out);
+            collect_free_names(r, params, out);
+        }
+        Expr::Call(_, args, _) => {
+            for arg in args {
+                collect_free_names(arg, params, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One function's compiled unit-path source (spec.md "Functions":
+/// engine scope). `Skip` leaves the fn unseeded (no clause translated);
+/// `ScalarOnly` refuses the line with a clean message when a
+/// literal-clause fn's dispatch cannot be reproduced as one numbat
+/// `fn`.
+enum FnSource {
+    Emit(String),
+    Skip,
+    ScalarOnly(String),
+}
+
+/// Compile a function's clauses to numbat `fn` definitions, faithful
+/// to the scalar selector's walk for the line's call: the demand
+/// arity filters the clauses first (other arities are unreachable
+/// for this call), clauses run in definition order with first match
+/// winning, so the first general clause shadows everything after it.
+/// Clauses translate one by one (spec.md "Functions": definitions
+/// whose BODIES use `total`, `answer`, or percent stay scalar-only),
+/// so a clause the unit path cannot express drops out alone and the
+/// rest still seed. General-only clauses emit the shadowing clause.
+/// Literal-pattern clauses (`fact(0) = 1` beside
+/// `fact(n) = n * fact(n - 1)`) compile to ONE guarded `fn` - the
+/// guard chain tests each clause's literal slots in definition order
+/// and the shadowing general clause is the final `else` - and refuse
+/// the unit path cleanly when that guard cannot reproduce the scalar
+/// dispatch: a reachable literal clause whose body cannot translate,
+/// or no general clause to fall through to (the scalar path's
+/// no-matching-clause outcome has no guard form).
+fn compile_fn_clauses(
+    name: &str,
+    clauses: &[(Vec<String>, Expr)],
+    demand: Option<usize>,
+) -> FnSource {
+    let is_literal = |slot: &String| slot.parse::<f64>().is_ok();
+    let clauses: Vec<&(Vec<String>, Expr)> = match demand {
+        Some(arity) => clauses.iter().filter(|(p, _)| p.len() == arity).collect(),
+        None => clauses.iter().collect(),
+    };
+    let mut lits: Vec<(&Vec<String>, &Expr)> = Vec::new();
+    let mut dropped_literal = false;
+    let mut gparams: Option<&Vec<String>> = None;
+    let mut gsource: Option<String> = None;
+    let mut saw_general = false;
+    for (params, body) in &clauses {
+        if params.iter().all(|s| !is_literal(s)) {
+            saw_general = true;
+            gparams = Some(params);
+            gsource = numbat_source(body);
+            break;
+        }
+        match numbat_source(body) {
+            Some(_) => lits.push((params, body)),
+            None => dropped_literal = true,
+        }
+    }
+    if !saw_general {
+        // no general clause in the reachable set: the scalar path's
+        // no-matching-clause outcome has no guard form. A fn with no
+        // literal clauses either has nothing to seed; a literal-clause
+        // fn refuses cleanly.
+        return if lits.is_empty() {
+            FnSource::Skip
+        } else {
+            FnSource::ScalarOnly(format!(
+                "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
+            ))
+        };
+    }
+    let gparams = gparams.expect("general clause seen");
+    if lits.is_empty() {
+        let Some(gsource) = gsource else {
+            // general-only fn whose body cannot translate: nothing to
+            // seed (the scalar path still answers it)
+            return FnSource::Skip;
+        };
+        return FnSource::Emit(format!("fn {name}({}) = ({gsource})\n", gparams.join(", ")));
+    }
+    // a reachable literal clause the unit path cannot express, or a
+    // shadowing general clause without a translatable body, would
+    // change which body answers: refuse instead
+    if dropped_literal || gsource.is_none() {
+        return FnSource::ScalarOnly(format!(
+            "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
+        ));
+    }
+    let gsource = gsource.expect("checked above");
+    // the guard chain: one nest per reachable literal clause, in
+    // definition order, comparing that clause's literal slots against
+    // the general clause's parameter names; `x == 0` for a scalar,
+    // and a quantity argument that cannot compare simply fails the
+    // call with the engine's own type error (numbat typechecks the
+    // guard). Built right to left: within one clause the conditions
+    // nest so EVERY slot must match (AND, like the scalar path's
+    // clause matching) and any failure continues the outer chain,
+    // which only the exhausted chain replaces with the general body.
+    let mut acc = format!("({gsource})");
+    for (params, body) in lits.iter().rev() {
+        // the clause's variable slots bind positionally inside the
+        // guarded fn: rename them to the general clause's parameter
+        // names before compiling the branch
+        let renamed = rename_slot_params(body, params, gparams);
+        let Some(body_source) = numbat_source(&renamed) else {
+            return FnSource::ScalarOnly(format!(
+                "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
+            ));
+        };
+        let conds: Vec<String> = params
+            .iter()
+            .zip(gparams.iter())
+            .filter(|(slot, _)| is_literal(slot))
+            .map(|(slot, gname)| format!("{gname} == {slot}"))
+            .collect();
+        let mut nest = format!("({body_source})");
+        for cond in conds.iter().rev() {
+            nest = format!("if {cond} then {nest} else {acc}");
+        }
+        acc = format!("({nest})");
+    }
+    FnSource::Emit(format!("fn {name}({}) = {acc}\n", gparams.join(", ")))
 }
 
 /// Render a function body as numbat source, when it translates:
@@ -2791,5 +3236,274 @@ total
                 "3 kg".to_string(), // the plain total is section-bounded
             ]
         );
+    }
+
+    #[test]
+    fn datetime_variables_compose_on_the_bridge() {
+        // a stored datetime seeds as a datetime(...) call, not its
+        // display form, so its arithmetic answers (spec.md "Dates":
+        // datetimes are unit-engine values); the DST-variable
+        // duration renders in numbat's own notation, so only the
+        // shape is pinned
+        let sheet = "start = today\nend = tomorrow\ndiff = end - start\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(&lines[0].outcome, Some(Outcome::Quantity(_))));
+        assert!(matches!(&lines[2].outcome, Some(Outcome::Quantity(_))));
+        let lines = evaluate_sheet("(today) + 3 days\n");
+        assert!(matches!(&lines[0].outcome, Some(Outcome::Quantity(_))));
+    }
+
+    #[test]
+    fn datetime_line_refs_resolve() {
+        // a &N ref to a datetime line seeds the parseable source
+        let sheet = "tomorrow\n&1 + 1 day\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(&lines[1].outcome, Some(Outcome::Quantity(_))));
+    }
+
+    #[test]
+    fn bridge_refs_keep_precedence() {
+        // substitutions are parenthesized: `2 / &1` over a rate
+        // divides by the whole quantity, and a negative literal
+        // squared through a ref stays positive
+        let sheet = "1200/month\n2 / &1\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[1].outcome.as_ref().map(|o| o.render()),
+            Some("0.00166667 month".to_string())
+        );
+        let sheet = "-5\nsqrt(&1^2)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[1].outcome.as_ref().map(|o| o.render()),
+            Some("5".to_string())
+        );
+    }
+
+    #[test]
+    fn bridge_refs_ignore_comments() {
+        // a &N inside a trailing comment is the user's prose
+        let sheet = "5 kg // see &99\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[0].outcome.as_ref().map(|o| o.render()),
+            Some("5 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn bridge_refs_to_prose_and_cycles_stay_blank() {
+        // the scalar path's blank default holds on the bridge too
+        // (spec.md "Line references"); the cycle settles without
+        // capping
+        let sheet = "1 kg + &2\njust words\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(lines[0].outcome.is_none());
+        let (_, stats) = evaluate_sheet_stats("1 kg + &2\n1 kg + &1\n");
+        assert!(!stats.capped, "{} passes", stats.passes);
+        let lines = evaluate_sheet("1 kg + &2\n1 kg + &1\n");
+        assert!(lines[0].outcome.is_none());
+        assert!(lines[1].outcome.is_none());
+    }
+
+    #[test]
+    fn bridge_self_reference_errors() {
+        // the scalar path's message, settled in one pass
+        let lines = evaluate_sheet("1 kg + &1\n");
+        assert!(matches!(
+            &lines[0].outcome,
+            Some(Outcome::Failed(e))
+                if e.kind.to_string().contains("is this line")
+        ));
+        let (_, stats) = evaluate_sheet_stats("1 kg + &1\n");
+        assert_eq!(stats.passes, 1);
+    }
+
+    #[test]
+    fn bridge_failed_target_poison_survives() {
+        // a failed target's own error propagates (the v1.5.4
+        // poisoning rule, preserved through the blank-default change)
+        let sheet = "2 kg + 2 m\n&1 -> kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[1].outcome,
+            Some(Outcome::Failed(e)) if e.kind.to_string().contains("Mass")
+        ));
+    }
+
+    #[test]
+    fn mixed_lines_stay_silent_on_bridge_failures() {
+        // a missed calculation beats a false error: prose carrying
+        // quantities that fail dimension rules grows no cell
+        // (spec.md "Mixed lines"). Honest errors on Expression lines
+        // stand.
+        let sheet = "Add 5 kg plus 3 m\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(lines[0].outcome.is_none());
+        let sheet = "We got 5 m / 0\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(lines[0].outcome.is_none());
+        let sheet = "3 kg + 5 m\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[0].outcome,
+            Some(Outcome::Failed(e)) if e.kind.to_string().contains("Mass")
+        ));
+    }
+
+    #[test]
+    fn mixed_expression_lines_carry_tags() {
+        // a digit-led mixed line is an Expression line: its tags
+        // ride like any result (spec.md "Tags", "Mixed lines")
+        let sheet = "50 apples at 3 each @food\ntotal @food\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[0].outcome.as_ref().map(|o| o.render()),
+            Some("150".to_string())
+        );
+        assert_eq!(
+            lines[1].outcome.as_ref().map(|o| o.render()),
+            Some("150".to_string())
+        );
+    }
+
+    #[test]
+    fn bridged_functions_capture_sheet_variables() {
+        // a body's free idents seed before the fn definitions, in
+        // both definition orders, and parameters shadow sheet
+        // variables (spec.md "Functions")
+        let sheet = "k = 2\nscale(x) = x * k\nscale(5 kg)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("10 kg".to_string())
+        );
+        let sheet = "k = 2\ndouble2(x) = scale(x)\nscale(x) = x * k\ndouble2(3 kg)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[3].outcome.as_ref().map(|o| o.render()),
+            Some("6 kg".to_string())
+        );
+        let sheet = "x = 10\ntwice(x) = x * 2\ntwice(5 kg)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("10 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn literal_clauses_guard_on_the_unit_path() {
+        // literal-pattern clauses compile to one guarded fn:
+        // fact(0) = 1 beside fact(n) = n * fact(n - 1) answers on a
+        // unit-bearing line, and a literal-only function refuses the
+        // unit path with the bridge's own message, never numbat's
+        // raw parser error (spec.md "Functions")
+        let sheet = "fact(0) = 1\nfact(n) = n * fact(n - 1)\nfact(5) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("240 kg".to_string())
+        );
+        let sheet = "step(0) = 0\nstep(1) = 10\nstep(1) * 3 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[2].outcome,
+            Some(Outcome::Failed(e))
+                if e.kind.to_string().contains("scalar-only")
+        ));
+    }
+
+    #[test]
+    fn literal_clauses_conjoin_multi_slot_guards() {
+        // a clause with two literal slots matches only when ALL its
+        // slots match, on the unit path as on the scalar path
+        let sheet = "f(0, 1) = 5\nf(a, b) = a + b\nf(0, 7) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("14 kg".to_string())
+        );
+        let sheet = "f(0, 1) = 5\nf(a, b) = a + b\nf(0, 1) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("10 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn untranslatable_clauses_do_not_sink_their_function() {
+        // a clause the unit path cannot express (percent in the body)
+        // drops out alone: the translatable general clause still
+        // seeds, so the call answers (spec.md "Functions": the
+        // clause-level scalar-only rule)
+        let sheet = "f(x) = x + 10 %\nf(x, y) = x + y\nf(2 kg, 3 kg)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("5 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn literal_clauses_rename_variable_slots() {
+        // a mixed-slot literal clause's variable names bind
+        // positionally inside the guarded fn: f(0, w) = w + 5 answers
+        // through the general clause's parameter names
+        let sheet = "f(0, w) = w + 5\nf(n, m) = n * m\nf(0, 10) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("30 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn guard_selection_matches_the_scalar_path() {
+        // the scalar selector walks definition order, first match
+        // wins: a general clause shadows later clauses, and the unit
+        // path answers the same value
+        let sheet = "f(x) = x + 1\nf(0) = 99\nf(0)\nf(0) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("1".to_string())
+        );
+        assert_eq!(
+            lines[3].outcome.as_ref().map(|o| o.render()),
+            Some("2 kg".to_string())
+        );
+        let sheet = "f(0) = 5\nf(x) = x + 1\nf(y) = y * 2\nf(0) * 3 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[3].outcome.as_ref().map(|o| o.render()),
+            Some("15 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn multi_arity_functions_stay_scalar_only_on_the_unit_path() {
+        // one numbat signature per fn: a line demanding two arities
+        // of the same fn refuses cleanly
+        let sheet = "f(x) = x + 1\nf(a, b) = a + b\nf(2) * f(2 kg, 3 kg)\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[2].outcome,
+            Some(Outcome::Failed(e)) if e.kind.to_string().contains("two arities")
+        ));
+    }
+
+    #[test]
+    fn mutually_recursive_functions_stay_scalar_only_on_the_unit_path() {
+        // numbat registers a fn before elaborating its body, so a
+        // definition cycle through other fns cannot seed: the line
+        // refuses cleanly instead of numbat's unknown-identifier
+        let sheet = "a(n) = b(n - 1)\nb(n) = a(n - 1)\na(4 kg)\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[2].outcome,
+            Some(Outcome::Failed(e)) if e.kind.to_string().contains("scalar-only")
+        ));
     }
 }

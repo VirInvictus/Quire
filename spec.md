@@ -384,10 +384,23 @@ line-model sheet, where every line evaluates on its own.
   definitions into the unit engine, where dimension checking
   applies (`twice(2 kg)` is `4 kg`; a body like `x + 1` refuses a
   Mass argument). Definitions whose bodies use `total`, `answer`,
-  or percent stay scalar-only. A function named after a unit-engine
-  builtin (say `double`, which numbat claims as a constant) fails
-  on the unit path with a clash error - only for lines that call
-  it.
+  or percent stay scalar-only. A body's free sheet variables seed
+  with it, so `scale(x) = x * k` answers on a unit line when `k` is
+  bound above (parameters still shadow sheet variables), whatever
+  order the definitions were written in. Literal-pattern clauses
+  compile to one guarded definition that reproduces the scalar
+  path's clause selection for the call - `fact(0) = 1` beside
+  `fact(n) = n * fact(n - 1)` answers on a unit line; clauses after
+  the first general clause are unreachable there and drop; and a
+  literal-clause function with no general clause to fall through to
+  stays scalar-only, refusing the unit line with a clear message
+  instead of the engine's raw parse error. One unit-line call
+  seeds one signature, so a fn whose clauses answer on several
+  arities, or whose definitions are mutually recursive, stays
+  scalar-only the same way. A function named after a
+  unit-engine builtin (say `double`, which numbat claims as a
+  constant) fails on the unit path with a clash error - only for
+  lines that call it.
 - **Zero-parameter functions** are allowed and behave like named
   constants.
 

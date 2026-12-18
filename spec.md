@@ -414,8 +414,13 @@ line-model sheet, where every line evaluates on its own.
 
 ## Evaluation semantics (Phase 1)
 
-- **Numbers.** Decimal literals (`12`, `3.50`). No scientific
-  notation and no digit separators in v1. A decimal followed by
+- **Numbers.** Decimal literals (`12`, `3.50`), with underscore
+  digit separators between digits (`420_000`, `1_000.50`; edges and
+  dot-adjacency are malformed). Hex (`0x215c`) and binary
+  (`0b1010`) literals parse through `u64` and share the separator
+  rule; a `0x`/`0b` prefix with no readable digits is malformed,
+  while a space keeps `0 bytes` a plain zero plus a unit. No
+  scientific notation: a decimal followed by
   `e` or `E` and exponent digits, with an optional exponent sign,
   is a malformed number. An expression line reports the error at
   the literal, before unit or mixed-line evaluation. Use `*` for a

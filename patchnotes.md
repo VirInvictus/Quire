@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v1.9.0 (2026-12-18)
+
+- Added (#47): numbers read with underscore digit separators
+  (`420_000`, `1_000.50`) and hex/binary literals (`0x215c`,
+  `0b1010`) on both the scalar and unit paths, so Quire's own
+  formatted output round-trips. Malformed forms (`1_`, `0x`,
+  `0b2`) fail cleanly as malformed numbers; a space keeps
+  `0 bytes` a plain zero plus a unit.
+
 ## v1.8.0 (2026-12-18)
 
 - Added (#46): selecting two or more answered lines shows their

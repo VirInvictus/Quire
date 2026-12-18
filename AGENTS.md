@@ -9,8 +9,14 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.8.0)
+## Where this stands (updated 2026-12-18, v1.9.0)
 
+v1.9.0 amends the Numbers grammar (#47): underscore digit
+separators between digits and 0x/0b literals (parsed through u64;
+a 0x/0b prefix with no readable digits is BadNumber, while a space
+keeps `0 bytes` a plain zero plus a unit - the hex check runs
+BEFORE the decimal scan so hex `e` digits cannot trip the exponent
+refusal). spec.md Numbers amended in the same commit.
 v1.8.0 adds the live selection sum (#46): quire_eval::sum_lines
 (dimension-checked, scalar/quantity like total, None under two
 answered lines or on a mixed-dimension selection) observed through

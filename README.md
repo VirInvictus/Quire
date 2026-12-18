@@ -33,7 +33,9 @@ values `2,400`, `950`, and `3,350` live as you type.
 - Per-line results as you type; an error belongs to its line and never
   breaks the others
 - Math the way you jot it: `2pi`, `3(4 + 5)`, `(1 + 2)(3 + 4)` all
-  multiply without an operator, at `*` precedence
+  multiply without an operator, at `*` precedence; numbers read
+  with underscores and hex/binary literals round-trip (`420_000`,
+  `0x215c`, `0b1010`)
 - Variables, bare references (`groceries` on its own line answers with
   its value), `answer`, and `total` for running subtotals
 - Percentage forms that match how they are spoken: `200 + 15%` is 230,

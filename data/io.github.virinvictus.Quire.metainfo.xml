@@ -64,6 +64,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.9.0" date="2026-12-18">
+      <description>
+        <p>Numbers read with underscore digit separators and
+        hex/binary literals on both the scalar and unit paths, so
+        formatted output round-trips; malformed forms fail cleanly
+        as malformed numbers.</p>
+      </description>
+    </release>
     <release version="1.8.0" date="2026-12-18">
       <description>
         <p>Selecting two or more answered lines shows their

@@ -134,7 +134,7 @@ pub fn ref_highlight(text: &str, cursor_line: u32) -> RefHighlight {
             .into_iter()
             .filter_map(|(line, (a, b))| {
                 let raw = raws.get(line as usize - 1)?;
-                let chars = |byte: usize| raw.get(..byte).map(|s| s.chars().count())?;
+                let chars = |byte: usize| raw.get(..byte).map(|s| s.chars().count());
                 Some((line, (chars(a)?, chars(b)?)))
             })
             .collect();

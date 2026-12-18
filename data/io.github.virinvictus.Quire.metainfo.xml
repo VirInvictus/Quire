@@ -63,6 +63,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.5.14" date="2026-12-18">
+      <description>
+        <p>Lifecycle and desktop fixes: the currency cache validates
+        fetched rates and writes atomically (a captive portal can no
+        longer poison the offline cache), saving no longer reloads
+        the sheet, the dark/light flip updates the whole editor, a
+        sheet passed on the command line opens directly,
+        re-activation raises the existing window instead of spawning
+        a new one, and quire.lang highlights trailing comments and
+        line-reference lines correctly.</p>
+      </description>
+    </release>
     <release version="1.5.13" date="2026-12-18">
       <description>
         <p>Editing-input fixes: Ctrl+click toggles task checkboxes

@@ -29,7 +29,7 @@ pub fn ensure_installed() {
     for (name, bytes) in FONTS {
         let path = dir.join(name);
         let stale = std::fs::read(&path)
-            .map(|old| old.len() != bytes.len())
+            .map(|old| old.as_slice() != *bytes)
             .unwrap_or(true);
         if stale && std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&path, bytes).is_ok() {
             landed = true;

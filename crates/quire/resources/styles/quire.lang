@@ -89,7 +89,9 @@
          `groceries = 42.50` reads blue-name, white-number -->
     <context id="math-line">
       <!-- pure lookaheads: the start consumes nothing, so the
-           identifier sub-context can see the whole line -->
+           identifier sub-context can see the whole line. `+`/`-`
+           after a name stay prose (spec.md, Expression shape) and
+           `&` followed by a digit is an Expression line. -->
       <start extended="true">
         ^[ \t]*
         (
@@ -99,12 +101,20 @@
           | (?=\()                                 # parenthesised
           | (?=[+-][^ \t])                         # glued sign
           | (?=total\b)                            # the keyword
+          | (?=&amp;[0-9])                         # line reference
           | (?=[A-Za-z_][A-Za-z0-9_]*[ \t]*=[^=])  # assignment
-          | (?=[A-Za-z_][A-Za-z0-9_]*[ \t]*[*+/\^(])  # reference line
+          | (?=[A-Za-z_][A-Za-z0-9_]*[ \t]*[*/\^(])  # reference line
         )
       </start>
       <end>$</end>
       <include>
+        <!-- a trailing comment dims FIRST: the identifier context
+             would otherwise light every word of `// monthly rent`
+             up as variables (the engine strips `//` before it
+             reads the line) -->
+        <context id="trailing-comment" style-ref="comment">
+          <match>//.*$</match>
+        </context>
         <context id="idents-in-math" style-ref="variable">
           <match>\b[A-Za-z_][A-Za-z0-9_]*\b</match>
         </context>

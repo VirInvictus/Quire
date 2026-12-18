@@ -48,8 +48,11 @@ pub fn scheme(dark: bool) -> Option<sourceview5::StyleScheme> {
 
 fn write_out(dir: &std::path::Path, name: &str, bytes: &[u8]) {
     let path = dir.join(name);
+    // CONTENT equality, not length: a same-length edit to a bundled
+    // scheme or the .lang (a hex color change) must reach the user's
+    // extracted copy
     let stale = std::fs::read(&path)
-        .map(|old| old.len() != bytes.len())
+        .map(|old| old.as_slice() != bytes)
         .unwrap_or(true);
     if stale && std::fs::create_dir_all(dir).is_ok() {
         let _ = std::fs::write(&path, bytes);
@@ -61,4 +64,20 @@ fn data_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
     Some(data.join("quire"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_out;
+
+    #[test]
+    fn same_length_updates_overwrite_the_extracted_copy() {
+        let dir = std::env::temp_dir().join(format!("quire-styles-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // length-only staleness kept a same-length edit from landing
+        write_out(&dir, "probe", b"aaaa");
+        write_out(&dir, "probe", b"aaab");
+        assert_eq!(std::fs::read(dir.join("probe")).unwrap(), b"aaab");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

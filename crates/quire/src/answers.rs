@@ -53,15 +53,19 @@ impl LineFormat {
     }
 }
 
-pub fn compute(sheet: &str) -> HashMap<u32, AnswerCell> {
-    compute_with_formats(sheet, &Default::default(), None)
-}
-
 /// The error span as CHAR offsets within the line: token spans are
 /// byte offsets, and TextIters count chars.
 fn char_span(line_raw: &str, span: (usize, usize)) -> Option<(usize, usize)> {
     let clamp = |b: usize| line_raw.get(..b).map(|s| s.chars().count());
     Some((clamp(span.0)?, clamp(span.1)?))
+}
+
+/// Test-only convenience: the unformatted cells for a sheet. The
+/// app's own paths go through `compute_with_formats_stats` (the
+/// formats and the answer-decimals setting ride along there).
+#[cfg(test)]
+pub fn compute(sheet: &str) -> HashMap<u32, AnswerCell> {
+    compute_with_formats(sheet, &Default::default(), None)
 }
 
 pub fn compute_with_formats(
@@ -265,7 +269,7 @@ mod tests {
 
     #[test]
     fn integer_only_regions_do_not_pad() {
-        let map = compute("10\n20\n");
+        let map = compute_with_formats("10\n20\n", &Default::default(), None);
         assert_eq!(map[&1].text, "10");
         assert_eq!(map[&2].text, "20");
     }

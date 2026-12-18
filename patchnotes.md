@@ -16,8 +16,9 @@ Newest first.
 - Fixed (#22): evaluation enforces its per-line step budget.
   Exponentially branching recursion such as `fib(45)` now fails its
   own line as "computation budget exceeded" in a fraction of a
-  second instead of freezing the app; normal sheets sit orders of
-  magnitude under the cap.
+  second instead of freezing the app, and branching-recursive
+  functions refuse the unit path (the unit engine has no step cap of
+  its own); normal sheets sit orders of magnitude under the cap.
 
 ## v1.5.11 (2026-12-18)
 

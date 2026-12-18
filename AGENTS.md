@@ -296,7 +296,12 @@ value accumulating under Unreleased.
   registers the fn before its body) and one fn called at two arities
   on one line (one numbat signature per name; the guard compiles the
   demanded arity under the selector's literal-first,
-  nearest-definition rule).
+  nearest-definition rule - the guard chain folds the literal
+  clauses FORWARD so the latest-defined one is outermost). The guard
+  also refuses branching self-recursion (a body calling its own fn
+  more than once): numbat's VM has no step or depth cap and the
+  scalar budget cannot see bridge work, so the exponential-fib shape
+  must never seed; linear self-recursion compiles fine.
 - The debug surface: evaluate_sheet_stats (lines, passes, capped)
   and quire-cli --stats on the CLI side; QUIRE_DEBUG=1 on the app
   side eprints per-burst lines/passes/cap/elapsed/column-px/over-

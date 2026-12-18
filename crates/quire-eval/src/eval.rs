@@ -1416,6 +1416,25 @@ fn collect_calls(expr: &Expr, out: &mut Vec<(String, usize)>) {
     }
 }
 
+/// How many times a body calls the function being compiled: more
+/// than one self-call per body means branching recursion, whose call
+/// count grows exponentially. Callee heads are `Call` nodes; wrappers
+/// and arguments recurse.
+fn count_self_calls(expr: &Expr, name: &str) -> usize {
+    match expr {
+        Expr::Call(callee, args, _) => {
+            let own = usize::from(callee == name);
+            own + args
+                .iter()
+                .map(|a| count_self_calls(a, name))
+                .sum::<usize>()
+        }
+        Expr::Neg(_, inner) | Expr::Pct(_, inner) => count_self_calls(inner, name),
+        Expr::Bin(_, l, r, _) => count_self_calls(l, name) + count_self_calls(r, name),
+        _ => 0,
+    }
+}
+
 /// A literal clause's variable slots bind the call's arguments
 /// positionally; inside the guarded fn those arguments carry the
 /// general clause's parameter names, so the clause's own variable
@@ -1631,18 +1650,27 @@ fn compile_fn_clauses(
             "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
         ));
     }
+    // branching self-recursion explodes exponentially on the unit
+    // path: numbat's VM has no step or depth cap, and the scalar
+    // budget cannot see bridge work, so a body calling itself more
+    // than once stays scalar-only (linear self-recursion compiles)
+    for (_, body) in clauses {
+        if count_self_calls(body, name) > 1 {
+            return FnSource::ScalarOnly(format!(
+                "function {name} has branching recursion and stays scalar-only on the unit path"
+            ));
+        }
+    }
     let gsource = gsource.expect("checked above");
-    // the guard chain: one nest per reachable literal clause, in
-    // definition order, comparing that clause's literal slots against
-    // the general clause's parameter names; `x == 0` for a scalar,
-    // and a quantity argument that cannot compare simply fails the
-    // call with the engine's own type error (numbat typechecks the
-    // guard). Built right to left: within one clause the conditions
-    // nest so EVERY slot must match (AND, like the scalar path's
-    // clause matching) and any failure continues the outer chain,
-    // which only the exhausted chain replaces with the general body.
+    // the guard chain: one nest per reachable literal clause, built
+    // FORWARD so the LAST-defined literal ends up outermost - tested
+    // first, matching the selector's latest-first walk over the
+    // literal partition. Each clause's conditions nest so EVERY slot
+    // must match (AND, like the scalar path's clause matching) and
+    // any failure continues the outer chain, which only the exhausted
+    // chain replaces with the general body.
     let mut acc = format!("({gsource})");
-    for (params, body) in lits.iter().rev() {
+    for (params, body) in lits.iter() {
         // the clause's variable slots bind positionally inside the
         // guarded fn: rename them to the general clause's parameter
         // names before compiling the branch
@@ -3604,6 +3632,47 @@ total
             &lines[2].outcome,
             Some(Outcome::Failed(e)) if e.kind.to_string().contains("two arities")
         ));
+    }
+
+    #[test]
+    fn guard_literal_order_matches_the_scalar_path() {
+        // overlapping literal patterns: the scalar selector walks the
+        // literal partition latest-first, so the nearest literal wins
+        // on both paths (the guard folds forward so the last-defined
+        // clause is outermost)
+        let sheet = "f(0, x) = 100 + x\nf(x, 0) = x + 200\nf(a, b) = a + b\nkg * f(0, 0)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[3].outcome.as_ref().map(|o| o.render()),
+            Some("200 kg".to_string())
+        );
+        let scalar =
+            evaluate_sheet("f(0, x) = 100 + x\nf(x, 0) = x + 200\nf(a, b) = a + b\nf(0, 0)\n");
+        assert_eq!(
+            scalar[3].outcome.as_ref().map(|o| o.render()),
+            Some("200".to_string())
+        );
+    }
+
+    #[test]
+    fn branching_recursion_stays_scalar_only_on_the_unit_path() {
+        // numbat's VM has no step or depth cap and the scalar budget
+        // cannot see bridge work: a body calling its own fn more than
+        // once per invocation must never seed (the fib-freeze shape)
+        let sheet = "fib(0) = 0\nfib(1) = 1\nfib(n) = fib(n - 1) + fib(n - 2)\nkg * fib(45)\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[3].outcome,
+            Some(Outcome::Failed(e))
+                if e.kind.to_string().contains("branching recursion")
+        ));
+        // linear self-recursion still compiles
+        let sheet = "fact(0) = 1\nfact(n) = n * fact(n - 1)\nfact(5) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("240 kg".to_string())
+        );
     }
 
     #[test]

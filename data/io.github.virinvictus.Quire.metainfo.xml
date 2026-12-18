@@ -69,8 +69,9 @@
         patterns match before general clauses and the nearest
         definition wins, repeated literal patterns parse as distinct
         slots, and keyword-named definitions report the keyword.
-        Evaluation enforces its step budget, so runaway recursion
-        such as a naive fib(45) fails its line quickly instead of
+        Evaluation enforces its step budget and branching-recursive
+        functions stay off the unit path, so runaway recursion such
+        as a naive fib(45) fails its line quickly instead of
         freezing the app.</p>
       </description>
     </release>

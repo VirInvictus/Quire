@@ -121,17 +121,21 @@ pub fn ref_highlight(text: &str, cursor_line: u32) -> RefHighlight {
         }
     }
     out.referencing_spans.sort();
-    // the tokens' spans are byte offsets; TextIters count chars, so
-    // the plan converts once here (the same clamp answers.rs applies)
+    // the plan converts once here. The clamp mirrors answers.rs's
+    // char_span: a span that is not a char boundary in its line is
+    // DROPPED, not clamped to the line start. Unreachable for
+    // current LineRef spans (ASCII tokens, same raw slice); the
+    // guard keeps a future span change honest instead of tinting
+    // from the line start.
     if !out.referencing_spans.is_empty() {
         let raws: Vec<&str> = text.lines().collect();
         out.referencing_spans = out
             .referencing_spans
             .into_iter()
-            .map(|(line, (a, b))| {
-                let raw = raws.get(line as usize - 1).copied().unwrap_or("");
-                let clamp = |byte: usize| raw.get(..byte).map(|s| s.chars().count()).unwrap_or(0);
-                (line, (clamp(a), clamp(b)))
+            .filter_map(|(line, (a, b))| {
+                let raw = raws.get(line as usize - 1)?;
+                let chars = |byte: usize| raw.get(..byte).map(|s| s.chars().count())?;
+                Some((line, (chars(a)?, chars(b)?)))
             })
             .collect();
     }
@@ -831,11 +835,17 @@ f(a) = &2 + a
 
     #[test]
     fn ref_highlight_skips_what_the_engine_ignores() {
-        // comments, prose, function bodies, and &0 never participate
+        // comments, prose, function bodies, and &0 never participate.
+        // The cursors DISCRIMINATE: at 1, an erroneously-included
+        // prose or fndef ref would appear as a referencing span; at
+        // 2, an erroneously-included comment ref would; a vacuous
+        // cursor (5) would pass either bug
         let sheet = "// see &2\nsome words about &1\nf(x) = &1 * x\n&0\n5\n";
-        let plan = ref_highlight(sheet, 5);
-        assert!(plan.target_lines.is_empty());
-        assert!(plan.referencing_spans.is_empty());
+        for cursor in [1, 2, 5] {
+            let plan = ref_highlight(sheet, cursor);
+            assert!(plan.target_lines.is_empty(), "cursor {cursor}");
+            assert!(plan.referencing_spans.is_empty(), "cursor {cursor}");
+        }
         // a self-reference bands nothing (the cursor band owns the line)
         let plan = ref_highlight("&1 * 2\n", 1);
         assert!(plan.target_lines.is_empty());

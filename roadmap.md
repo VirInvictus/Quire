@@ -74,6 +74,7 @@ with every Soulver edge case.
 - **v1.5.10 to v1.5.12:** Repaired the script-test net and large-value rendering, repaired the unit-bridge family (datetimes, line references, mixed lines, bridged functions), and enforced the step budget and spec-exact clause selection.
 - **v1.5.13 to v1.5.14:** Repaired the editor's input handlers over pure cursor helpers, hardened the document lifecycle and desktop integration, and validated the currency cache path.
 - **v1.6.0:** Shipped quire-cli beside the app in installs and tarballs, with offline currency parity and a JSON error flag; surfaced editor I/O errors and indexed function definitions.
+- **v1.7.0:** Added the caret-focus reference highlight: the caret's line bands its &N targets and a referenced line tints the tokens pointing at it.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

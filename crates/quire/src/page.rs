@@ -355,10 +355,7 @@ impl QuirePage {
                     if matches_buffer {
                         return;
                     }
-                    let file = Some(file);
-                    if let Some(file) = file
-                        && page.open(&file).is_ok()
-                    {
+                    if page.open(&file).is_ok() {
                         page.renderer.queue_draw();
                     }
                 });

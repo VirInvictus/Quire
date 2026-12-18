@@ -80,9 +80,11 @@ fn build_master() -> Option<Context> {
     Some(ctx)
 }
 
-thread_local! {
-    static RATES_SEEDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+/// Process-wide, not thread-local: the seed happens on the main
+/// thread (startup, from the cache) and on whichever fetch thread
+/// lands first; numbat's own rates store is a OnceLock whose second
+/// set panics.
+static RATES_SEEDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Seed the engine's exchange-rate cache from an ECB XML snapshot
 /// (the app's `~/.cache/quire/ecb.xml`). Set-once per process -
@@ -90,12 +92,9 @@ thread_local! {
 /// a refresh applies from the next launch (spec.md "Currency").
 /// Thread-safe: the fetch thread calls this as freely as startup.
 pub fn set_exchange_rates(xml: &str) {
-    RATES_SEEDED.with(|seeded| {
-        if !seeded.get() {
-            Context::set_exchange_rates(xml);
-            seeded.set(true);
-        }
-    });
+    if !RATES_SEEDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        Context::set_exchange_rates(xml);
+    }
 }
 
 /// Install numbat's test rates (every currency at 1.0). Test-only.

@@ -17,7 +17,10 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// after `settings::install()` (the staleness check reads
 /// GSettings; an uninstalled schema aborts the process).
 pub fn ensure() {
-    match cached_xml() {
+    // the cache seeds only after validation: a truncated or
+    // poisoned file left by an older release would otherwise seed
+    // numbat with nothing and sit fresh until the interval ages it
+    match cached_xml().filter(|xml| is_ecb_xml(xml)) {
         Some(xml) => {
             quire_eval::set_exchange_rates(&xml);
             if stale() {
@@ -61,21 +64,30 @@ fn is_ecb_xml(body: &str) -> bool {
         && body.contains("rate=")
 }
 
-/// Write validated XML through a temp file in the same directory and
-/// rename it over the cache, so a crash or full disk never truncates
-/// the one file offline conversions depend on.
+/// Write validated XML through a per-fetch temp file in the same
+/// directory and rename it over the cache, so a crash or full disk
+/// never truncates the one file offline conversions depend on, and
+/// concurrent fetches (startup staleness plus a menu refresh) never
+/// interleave through one shared temp name.
 fn store_under(path: &Path, xml: &str) -> bool {
+    static FETCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let Some(parent) = path.parent() else {
         return false;
     };
     if std::fs::create_dir_all(parent).is_err() {
         return false;
     }
-    let tmp = path.with_extension("xml.tmp");
+    let seq = FETCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("xml.fetch-{seq}.tmp"));
     if std::fs::write(&tmp, xml).is_err() {
         return false;
     }
-    std::fs::rename(&tmp, path).is_ok()
+    if std::fs::rename(&tmp, path).is_ok() {
+        true
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+        false
+    }
 }
 
 fn cached_xml() -> Option<String> {

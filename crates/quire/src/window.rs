@@ -3,7 +3,7 @@
 //! line-numbers toggle.
 
 use std::cell::RefCell;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use gtk4::gio;
 use gtk4::glib;
@@ -15,17 +15,23 @@ use crate::settings;
 thread_local! {
     /// The single live window (the single-window model): activate
     /// raises it, open reuses it, the dark/light flip restyles it. A
-    /// Weak handle: the close path drops it normally.
-    static LIVE: RefCell<Option<Weak<QuireWindow>>> = const { RefCell::new(None) };
+    /// STRONG handle - a Weak would dangle the moment the creating
+    /// handler's local Rc dropped - cleared from the GTK window's
+    /// destroy signal so a closed window frees and a later launch
+    /// builds fresh.
+    static LIVE: RefCell<Option<Rc<QuireWindow>>> = const { RefCell::new(None) };
 }
 
 /// The live window, if one is up.
 pub(crate) fn live_window() -> Option<Rc<QuireWindow>> {
-    LIVE.with(|l| l.borrow().as_ref().and_then(Weak::upgrade))
+    LIVE.with(|l| l.borrow().clone())
 }
 
-pub(crate) fn remember_live(win: &Rc<QuireWindow>) {
-    LIVE.with(|l| *l.borrow_mut() = Some(Rc::downgrade(win)));
+pub(crate) fn remember_live(win: Rc<QuireWindow>) {
+    win.window().connect_destroy(move |_| {
+        LIVE.with(|l| *l.borrow_mut() = None);
+    });
+    LIVE.with(|l| *l.borrow_mut() = Some(win));
 }
 
 #[derive(Clone)]

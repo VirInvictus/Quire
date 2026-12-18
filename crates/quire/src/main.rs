@@ -101,8 +101,7 @@ fn main() -> gtk4::glib::ExitCode {
             win.window().present();
             return;
         }
-        let win = std::rc::Rc::new(window::QuireWindow::new(app));
-        crate::window::remember_live(&win);
+        crate::window::remember_live(std::rc::Rc::new(window::QuireWindow::new(app)));
     });
 
     app.connect_open(|app, files, _| {
@@ -113,17 +112,17 @@ fn main() -> gtk4::glib::ExitCode {
             }
             None => {
                 let win = std::rc::Rc::new(window::QuireWindow::new(app));
-                crate::window::remember_live(&win);
+                crate::window::remember_live(win.clone());
                 win
             }
         };
-        // one sheet per window: files process in order, so the last
-        // one stays displayed; each open runs the unsaved-changes
-        // discard guard
-        for file in files.iter() {
-            if let Some(path) = file.path() {
-                win.open_path(path.to_string_lossy().to_string());
-            }
+        // one sheet per window: the LAST file drives it (the desktop
+        // entry passes exactly one; stacked CLI files would otherwise
+        // stack discard dialogs), through the unsaved-changes guard
+        if let Some(file) = files.last()
+            && let Some(path) = file.path()
+        {
+            win.open_path(path.to_string_lossy().to_string());
         }
     });
 

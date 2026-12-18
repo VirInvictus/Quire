@@ -343,7 +343,7 @@ impl QuireWindow {
         menu.append_section(None, &view_section);
 
         let template_section = gio::Menu::new();
-        for (name, _) in crate::templates::TEMPLATES {
+        for (name, _) in crate::templates::menu_templates() {
             let escaped = name.to_lowercase().replace('\'', "\\'");
             template_section.append(Some(name), Some(&format!("win.template('{escaped}')")));
         }

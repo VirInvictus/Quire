@@ -9,7 +9,12 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.9.0)
+## Where this stands (updated 2026-12-18, v1.10.0)
+
+v1.10.0 moves the two dev torture sheets out of the template menu
+(#51): they show only under QUIRE_DEBUG=1, while templates.rs
+menu_templates() filters the menu and the test net keeps running
+the full TEMPLATES list so the gated sheets stay covered.
 
 v1.9.0 amends the Numbers grammar (#47): underscore digit
 separators between digits and 0x/0b literals (parsed through u64;

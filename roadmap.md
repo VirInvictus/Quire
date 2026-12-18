@@ -77,6 +77,7 @@ with every Soulver edge case.
 - **v1.7.0:** Added the caret-focus reference highlight: the caret's line bands its &N targets and a referenced line tints the tokens pointing at it.
 - **v1.8.0:** Added the live selection sum: two or more selected answers show their dimension-checked sum in the header.
 - **v1.9.0:** Amended the Numbers grammar: underscore separators and hex/binary literals parse on both engine paths.
+- **v1.10.0:** The two dev torture sheets left the template menu; they show under QUIRE_DEBUG=1.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

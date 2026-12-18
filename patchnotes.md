@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v1.10.0 (2026-12-18)
+
+- Changed (#51): the two dev torture sheets (Stress Test, Error
+  Zoo) no longer appear in the template menu; they show only under
+  `QUIRE_DEBUG=1`. The six user-facing templates are unchanged.
+
 ## v1.9.0 (2026-12-18)
 
 - Added (#47): numbers read with underscore digit separators

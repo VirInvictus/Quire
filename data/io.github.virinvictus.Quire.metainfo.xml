@@ -63,6 +63,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.5.11" date="2026-12-18">
+      <description>
+        <p>Unit-bridge fixes: datetimes stored in variables or
+        referenced with a line reference now compose in arithmetic,
+        line references on unit lines keep their precedence and the
+        blank default (references to prose or cycles stay blank),
+        mixed prose lines never grow error cells and digit-led mixed
+        lines carry their tags, and user functions called on unit
+        lines capture sheet variables with literal-pattern clauses
+        compiling to one guarded definition.</p>
+      </description>
+    </release>
     <release version="1.5.10" date="2026-12-18">
       <description>
         <p>Large finite numbers no longer display as "inf" when the

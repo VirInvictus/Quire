@@ -227,6 +227,20 @@ pub fn render(v: &Value) -> String {
     }
 }
 
+/// The parseable numbat source for a stored value, the seed form for
+/// variable bindings and `&N` substitution. Quantities keep the
+/// sheet's polished display (see `render`), which numbat reads back
+/// as written; a datetime's display form is for eyes only and numbat
+/// cannot parse it, so it serializes as a `datetime(...)` call
+/// instead - the engine's own Zoned display string round-trips
+/// losslessly (spec.md "Dates": datetimes are unit-engine values).
+pub fn value_source(v: &Value) -> String {
+    match v {
+        Value::DateTime(dt) => format!("datetime(\"{dt}\")"),
+        other => render(other),
+    }
+}
+
 /// Rewrite the engine's numerator-less rate display (`1200
 /// month⁻¹`) into the sheet's slash form (`1200 /month`). Compound
 /// units, money rates (which the engine already prints with a

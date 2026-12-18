@@ -2,6 +2,28 @@
 
 Newest first.
 
+## v1.5.11 (2026-12-18)
+
+- Fixed (#24): a datetime stored in a variable or referenced with
+  `&N` now seeds the unit engine as a parseable `datetime(...)` call,
+  so `diff = end - start` and `&1 + 1 day` answer instead of failing
+  with syntax errors.
+- Fixed (#25): `&N` substitution on unit lines is parenthesized (so
+  `2 / &1` over a rate keeps its dimension and `sqrt(&1^2)` over -5
+  answers 5), ignores `&N` inside trailing comments, and follows the
+  scalar path's blank default: a reference to prose or a cycle stays
+  blank instead of showing a red error, and a self-reference reports
+  the same "is this line" message in one pass.
+- Fixed (#26): mixed prose lines never grow error cells on bridge
+  failures (a missed calculation beats a false error), and digit-led
+  mixed lines carry their `@tags` into tag totals.
+- Fixed (#27): user functions called on unit lines capture sheet
+  variables from their bodies, whatever order the definitions were
+  written in, and literal-pattern clauses compile to one guarded
+  definition on the unit path - `fact(5) * 2 kg` answers `240 kg` -
+  while literal-only functions refuse the unit path with a clear
+  message instead of the engine's raw parse error.
+
 ## v1.5.10 (2026-12-18)
 
 - Security (#21): the ECB HTTP client moved to Rustls 0.23 and its

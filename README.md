@@ -27,8 +27,8 @@ total
 ```
 
 `cabinets` and `counters` render blue (they are variables), the
-numbers render plain, and the answers column shows `cabinets = 2400`,
-`counters = 950`, `total = 3350` live as you type.
+numbers render plain, and the answers column shows the formatted
+values `2,400`, `950`, and `3,350` live as you type.
 
 - Per-line results as you type; an error belongs to its line and never
   breaks the others
@@ -96,8 +96,10 @@ recursion, tags, mixed lines, self-updating line references, dates,
 recurring amounts, currency, units, math functions, Tab completion,
 the step-by-step breakdown popover, task-list checkboxes,
 decimal-aligned answer regions, and the template menu (portfolio,
-budget with actuals, trip, and a Complex Sample for scientists).
-Development continues toward budget and portfolio depth.
+budget with actuals, trip, a mortgage walkthrough, a freelance
+invoice, a Complex Sample for scientists, and two dev torture
+sheets: a Stress Test and an Error Zoo). Development continues
+toward budget and portfolio depth.
 
 ## Building
 
@@ -107,6 +109,13 @@ Rust 1.88+ and the GTK 4 + GtkSourceView 5 development packages
 
     cargo build
     cargo test
+
+The same workspace builds `quire-cli`, the headless reader for
+terminals, scripts, and agents:
+
+    cargo run -p quire-cli -- sheet.quire
+    quire-cli --json sheet.quire    # machine-readable answers
+    printf '2 + 2\n' | quire-cli    # a sheet from stdin
 
 Or the full desktop install through Meson, which puts the binary,
 desktop entry, icons, `.quire` mime type, and GSettings schema in

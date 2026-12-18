@@ -9,8 +9,19 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-02, v1.5.9)
+## Where this stands (updated 2026-12-18, v1.5.10)
 
+v1.5.10 repairs the script-test net (a genuine backward reference and
+two-hop chain in line-refs.quire, mixed-line expectations in the
+runner, a Phase 6-9 hostile corpus), stops large finite values
+reading "inf" under an answer-decimals setting or saturating in
+Hex/Bin at and above 2^53, removes the probe11 example and its
+hardcoded
+home path, and reconciles spec/README/AGENTS drift with shipped
+behavior (unit addition keeps the right-hand unit, `5300 g`; datetime
+rendering is the zone abbreviation; the dated-snapshot contract
+matches split_tags; the reference shelf cites only clones still on
+disk).
 v1.5.9 handles CLI stdout errors and reuses the results of one
 evaluation for both CLI output and statistics.
 v1.5.8 rejects non-finite bridge quantities and malformed
@@ -300,7 +311,7 @@ value accumulating under Unreleased.
 - Every landed chunk updates the docs (see "Docs flow"): patchnotes
   bullet, roadmap ticks, spec on semantics, README on user-facing
   reality, this file on agent-facing reality. All five were current
-  as of 2026-10-06.
+  as of 2026-12-18.
 
 ## House rules that bite here
 
@@ -322,10 +333,6 @@ roadmap box citing it closes (2026-10-08 audit: gnome-text-editor,
 gnome-calculator, and Marker were removed as absorbed; re-clone from
 upstream if a closed citation ever reopens):
 
-- `notecalc3` (AGPL-3.0): the closest Soulver-like. Learn semantics
-  and behavior ONLY; AGPL code must never be copied or translated
-  into MIT-licensed Quire. Cited by the open Phase 7 region-
-  alignment box.
 - `numbat` (MIT OR Apache-2.0): the embedded engine
   (`Context::new(BuiltinModuleImporter::default())`,
   `set_exchange_rates`). Kept as the semantics check for the
@@ -333,9 +340,14 @@ upstream if a closed citation ever reopens):
   Cargo-linked, not just a shelf clone.
 - `gtksourceview` (LGPL-2.1+, linked): the right-gutter renderer API
   behind the answers column; the markdown.lang fork source.
-- `Apostrophe` (GPL-3.0): markdown editor; preview architecture,
-  scroll sync, bundled-font chain, focus modes. Cited by the open
-  Phase 7 popover box and the gated Phase 10.
+
+(2026-12-18 sweep: `notecalc3` and `Apostrophe` were found already
+absent from disk while still listed as shelf entries. notecalc3's
+last citation, the Phase 7 region-alignment box, closed with Phase
+7; Apostrophe's Phase 7 citation closed with it, and the Phase 10
+gate text names its own options without Apostrophe. Re-clone from
+upstream if a closed citation ever reopens; AGPL code must never be
+copied or translated into MIT-licensed Quire.)
 
 (2026-10-08 second sweep: `kalker` removed - its last citation, the
 Phase 7 implicit-multiplication box, shipped and ticked; re-clone

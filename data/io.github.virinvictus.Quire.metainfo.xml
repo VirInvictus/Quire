@@ -63,6 +63,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.5.10" date="2026-12-18">
+      <description>
+        <p>Large finite numbers no longer display as "inf" when the
+        answer-decimals setting is active, and hex and binary answer
+        formats fall back to the standard rendering past the exact
+        integer range instead of clamping. The script-test suite now
+        exercises backward references, reference chains, mixed-line
+        expectations, and a hostile Phase 6-9 corpus. The ECB HTTP
+        client and its TLS dependencies were updated to patched
+        versions.</p>
+      </description>
+    </release>
     <release version="1.5.9" date="2026-12-02">
       <description>
         <p>The command-line tool handles early pipe closure quietly.

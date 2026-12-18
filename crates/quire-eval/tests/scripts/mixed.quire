@@ -1,0 +1,13 @@
+# Mixed prose lines carry expectations too
+
+// a word-led sentence with one number and one unit answers on its
+// own line, so `//=` may pin it directly
+the sample weighs 0.101 g //= 0.101 g
+
+// `# expect:` attaches to the mixed line above it
+the sample weighs 0.101 g
+# expect: 0.101 g
+
+// digit-led sentences are Expression lines (prose demotion)
+2 tickets to the show
+# expect: 2

@@ -60,12 +60,51 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, QuireError> {
                 });
                 i += 1;
             }
+            // `0x`/`0b` prefixes: a hex or binary literal when digits
+            // follow, a malformed-number error when a digit-shaped
+            // run follows that the base cannot read, and a plain `0`
+            // operand otherwise (`0 bytes`, `0 + 1` keep working)
+            c if c == b'0' && matches!(b.get(i + 1), Some(b'x') | Some(b'b')) => {
+                let start = i;
+                let hex = matches!(b.get(i + 1), Some(b'x'));
+                let base = if hex { 16 } else { 2 };
+                i += 2;
+                let digits_start = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                let bad = || QuireError::new((start, i), ErrKind::BadNumber);
+                let digits = &src[digits_start..i];
+                // the decimal separator rule is shared (spec.md
+                // "Numbers"): edges (`0x1_`) and runs (`0x__1`) are
+                // malformed, matching numbat's own refusal, so both
+                // engine paths fail identically
+                if digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+                    return Err(bad());
+                }
+                let digits = digits.replace('_', "");
+                // no digits at all (`0x`, `0b` alone) is malformed;
+                // a letter after `0b` (`0banana`) reads as a literal
+                // attempt and fails honestly rather than demoting to
+                // a bare `0` plus an unknown name
+                if digits.is_empty() || !digits.chars().all(|d| d.is_digit(base)) {
+                    return Err(bad());
+                }
+                let v = u64::from_str_radix(&digits, base).map_err(|_| bad())? as f64;
+                if !v.is_finite() {
+                    return Err(bad());
+                }
+                out.push(Token {
+                    tok: Tok::Num(v),
+                    span: (start, i),
+                });
+            }
             c if c.is_ascii_digit()
                 || (c == b'.' && b.get(i + 1).is_some_and(|&d| d.is_ascii_digit())) =>
             {
                 let start = i;
                 let mut dots = 0;
-                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.' || b[i] == b'_') {
                     if b[i] == b'.' {
                         dots += 1;
                     }
@@ -94,7 +133,19 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, QuireError> {
                 if dots > 1 || text.ends_with('.') {
                     return Err(bad());
                 }
-                let v: f64 = text.parse().map_err(|_| bad())?;
+                // underscore separators live BETWEEN digits: edges
+                // (`1_`), runs (`1__2`), and dot-adjacency (`1._5`,
+                // `1_.5`) are malformed
+                if text.contains('_')
+                    && (text.starts_with('_')
+                        || text.ends_with('_')
+                        || text.contains("__")
+                        || text.contains("_.")
+                        || text.contains("._"))
+                {
+                    return Err(bad());
+                }
+                let v: f64 = text.replace('_', "").parse().map_err(|_| bad())?;
                 if !v.is_finite() {
                     return Err(bad());
                 }
@@ -270,5 +321,66 @@ mod tests {
         // honest, contained error
         let err = tokenize("50 USD ->€").expect_err("€ is a bad character");
         assert_eq!(err.kind, ErrKind::BadChar('€'));
+    }
+
+    #[test]
+    fn underscore_separators_live_between_digits() {
+        let toks = tokenize("420_000 + 1_000.25").expect("tokenizes");
+        assert_eq!(toks[0].tok, Tok::Num(420_000.0));
+        assert_eq!(toks[0].span, (0, 7));
+        assert_eq!(toks[2].tok, Tok::Num(1_000.25));
+        // malformed shapes fail cleanly with BadNumber
+        for src in ["1_", "1__2", "1._5", "1_.5", "_5"] {
+            // `_5` is an identifier (leading `_` names bind); the
+            // number scanner never starts on `_`
+            if src == "_5" {
+                let toks = tokenize(src).expect("identifier");
+                assert_eq!(toks[0].tok, Tok::Ident("_5".into()));
+                continue;
+            }
+            let err = tokenize(src).expect_err(src);
+            assert_eq!(err.kind, ErrKind::BadNumber, "{src}");
+        }
+    }
+
+    #[test]
+    fn hex_and_binary_literals_parse() {
+        let toks = tokenize("0x215c + 0b1010").expect("tokenizes");
+        assert_eq!(toks[0].tok, Tok::Num(8_540.0));
+        assert_eq!(toks[0].span, (0, 6));
+        assert_eq!(toks[2].tok, Tok::Num(10.0));
+        // hex digits include e: the exponent check cannot eat them
+        let toks = tokenize("0x1e3").expect("tokenizes");
+        assert_eq!(toks[0].tok, Tok::Num(483.0));
+        // separators ride inside the digits
+        let toks = tokenize("0xFF_00").expect("tokenizes");
+        assert_eq!(toks[0].tok, Tok::Num(65_280.0));
+    }
+
+    #[test]
+    fn malformed_bases_fail_and_plain_zero_keeps_working() {
+        // `0x` and `0b` alone, and `0b2` (a digit the base cannot
+        // read), fail cleanly
+        for src in ["0x", "0b", "0b2", "0banana"] {
+            let err = tokenize(src).expect_err(src);
+            assert_eq!(err.kind, ErrKind::BadNumber, "{src}");
+        }
+        // a space separates `0` from a unit-shaped word
+        let toks = tokenize("0 bytes").expect("tokenizes");
+        assert_eq!(toks[0].tok, Tok::Num(0.0));
+        assert_eq!(toks[1].tok, Tok::Ident("bytes".into()));
+        // `1e3` stays refused (scientific notation) with separators
+        let err = tokenize("1_000e3").expect_err("exponent-shaped");
+        assert_eq!(err.kind, ErrKind::BadNumber);
+        // the number-side reading of the glue: `2_x` was implicit
+        // multiplication before the feature (Num(2), Ident(_x)) and
+        // is now a malformed separator edge - pinned deliberately
+        let err = tokenize("2_x").expect_err("separator edge");
+        assert_eq!(err.kind, ErrKind::BadNumber);
+        // capital forms are not literals (spec names lowercase; a
+        // `0X`-glued line reads as before: 0 plus an unknown name)
+        let toks = tokenize("0X1F").expect("tokenizes");
+        assert_eq!(toks[0].tok, Tok::Num(0.0));
+        assert_eq!(toks[1].tok, Tok::Ident("X1F".into()));
     }
 }

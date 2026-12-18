@@ -3730,6 +3730,23 @@ total
     }
 
     #[test]
+    fn new_number_forms_answer_on_the_unit_path() {
+        // the bridge reads raw text and numbat parses the same forms:
+        // pin the unit-path answers the feature changed
+        let sheet = "0xff m\n";
+        let lines = evaluate_sheet(sheet);
+        let out = lines[0].outcome.as_ref().expect("hex rides the unit path");
+        assert_eq!(out.render(), "255 m");
+        let sheet = "1_000 kg\n";
+        let lines = evaluate_sheet(sheet);
+        let out = lines[0]
+            .outcome
+            .as_ref()
+            .expect("separators ride the unit path");
+        assert_eq!(out.render(), "1000 kg");
+    }
+
+    #[test]
     fn sum_lines_sums_scalars_and_quantities() {
         let sheet = "rent = 950\ngroceries = 250\ntransit = 70\n";
         let out = sum_lines(sheet, 1, 3).expect("three scalars sum");

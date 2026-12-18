@@ -76,6 +76,7 @@ with every Soulver edge case.
 - **v1.6.0:** Shipped quire-cli beside the app in installs and tarballs, with offline currency parity and a JSON error flag; surfaced editor I/O errors and indexed function definitions.
 - **v1.7.0:** Added the caret-focus reference highlight: the caret's line bands its &N targets and a referenced line tints the tokens pointing at it.
 - **v1.8.0:** Added the live selection sum: two or more selected answers show their dimension-checked sum in the header.
+- **v1.9.0:** Amended the Numbers grammar: underscore separators and hex/binary literals parse on both engine paths.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

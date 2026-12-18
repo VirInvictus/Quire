@@ -16,7 +16,7 @@ use numbat::value::Value as UnitValue;
 use crate::error::{ErrKind, QuireError};
 use crate::format::format_number;
 use crate::parser::split_assignment;
-use crate::parser::{BinOp, Expr, Stmt, parse, parse_strict};
+use crate::parser::{BinOp, Expr, FnParam, Stmt, parse, parse_strict};
 use crate::tokens::{Tok, is_date_shape, tokenize};
 use crate::units::{self, Bridge};
 use crate::{Line, LineKind};
@@ -135,7 +135,7 @@ pub struct LineOutcome {
 #[derive(Default)]
 struct Ctx {
     vars: HashMap<String, Num>,
-    fns: HashMap<String, Vec<(Vec<String>, Expr)>>,
+    fns: HashMap<String, Vec<(Vec<FnParam>, Expr)>>,
     answer: Option<Num>,
     subtotal: Sum,
     /// Per-tag contributions behind `total @tag` (spec.md "Tags"):
@@ -1469,9 +1469,9 @@ fn count_self_calls(expr: &Expr, name: &str) -> usize {
 /// general clause's parameter names, so the clause's own variable
 /// names rename to their positional counterparts (a `Call` head is a
 /// function name, never a parameter).
-fn rename_slot_params(expr: &Expr, slots: &[String], gparams: &[String]) -> Expr {
+fn rename_slot_params(expr: &Expr, slots: &[FnParam], gparams: &[String]) -> Expr {
     match expr {
-        Expr::Name(n, span) => match slots.iter().position(|s| s == n) {
+        Expr::Name(n, span) => match slots.iter().position(|s| s.name() == Some(n.as_str())) {
             Some(i) => Expr::Name(gparams[i].clone(), *span),
             None => expr.clone(),
         },
@@ -1509,7 +1509,7 @@ fn rename_slot_params(expr: &Expr, slots: &[String], gparams: &[String]) -> Expr
 /// user-facing reason the line cannot seed.
 fn fn_emit_order(
     name: &str,
-    fns: &HashMap<String, Vec<(Vec<String>, Expr)>>,
+    fns: &HashMap<String, Vec<(Vec<FnParam>, Expr)>>,
     demands: &mut HashMap<String, usize>,
     visited: &mut std::collections::BTreeSet<String>,
     on_stack: &mut std::collections::BTreeSet<String>,
@@ -1573,11 +1573,11 @@ fn fn_emit_order(
 /// `x` exists). Callee heads are `Call` nodes and never appear here.
 fn collect_free_names(
     expr: &Expr,
-    params: &[String],
+    params: &[FnParam],
     out: &mut std::collections::BTreeSet<String>,
 ) {
     match expr {
-        Expr::Name(n, _) if !params.iter().any(|p| p == n) => {
+        Expr::Name(n, _) if !params.iter().any(|p| p.name() == Some(n.as_str())) => {
             out.insert(n.clone());
         }
         Expr::Neg(_, inner) | Expr::Pct(_, inner) => collect_free_names(inner, params, out),
@@ -1623,17 +1623,17 @@ enum FnSource {
 /// (the scalar path's no-matching-clause outcome has no guard form).
 fn compile_fn_clauses(
     name: &str,
-    clauses: &[(Vec<String>, Expr)],
+    clauses: &[(Vec<FnParam>, Expr)],
     demand: Option<usize>,
 ) -> FnSource {
-    let is_literal = |slot: &String| slot.parse::<f64>().is_ok();
-    let clauses: Vec<&(Vec<String>, Expr)> = match demand {
+    let is_literal = |slot: &FnParam| matches!(slot, FnParam::Literal(_));
+    let clauses: Vec<&(Vec<FnParam>, Expr)> = match demand {
         Some(arity) => clauses.iter().filter(|(p, _)| p.len() == arity).collect(),
         None => clauses.iter().collect(),
     };
-    let mut lits: Vec<(&Vec<String>, &Expr)> = Vec::new();
+    let mut lits: Vec<(&Vec<FnParam>, &Expr)> = Vec::new();
     let mut dropped_literal = false;
-    let mut gparams: Option<&Vec<String>> = None;
+    let mut gparams: Option<&Vec<FnParam>> = None;
     let mut gsource: Option<String> = None;
     for (params, body) in &clauses {
         if params.iter().all(|s| !is_literal(s)) {
@@ -1663,13 +1663,23 @@ fn compile_fn_clauses(
         };
     }
     let gparams = gparams.expect("general clause seen");
+    // the general clause's bindable names, positionally aligned with
+    // its slots (the general partition is names-only by construction)
+    let gnames: Vec<String> = gparams
+        .iter()
+        .map(|p| {
+            p.name()
+                .expect("general clause params are names")
+                .to_string()
+        })
+        .collect();
     if lits.is_empty() {
         let Some(gsource) = gsource else {
             // general-only fn whose body cannot translate: nothing to
             // seed (the scalar path still answers it)
             return FnSource::Skip;
         };
-        return FnSource::Emit(format!("fn {name}({}) = ({gsource})\n", gparams.join(", ")));
+        return FnSource::Emit(format!("fn {name}({}) = ({gsource})\n", gnames.join(", ")));
     }
     // a reachable literal clause the unit path cannot express, or a
     // shadowing general clause without a translatable body, would
@@ -1703,7 +1713,7 @@ fn compile_fn_clauses(
         // the clause's variable slots bind positionally inside the
         // guarded fn: rename them to the general clause's parameter
         // names before compiling the branch
-        let renamed = rename_slot_params(body, params, gparams);
+        let renamed = rename_slot_params(body, params, &gnames);
         let Some(body_source) = numbat_source(&renamed) else {
             return FnSource::ScalarOnly(format!(
                 "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
@@ -1711,9 +1721,11 @@ fn compile_fn_clauses(
         };
         let conds: Vec<String> = params
             .iter()
-            .zip(gparams.iter())
-            .filter(|(slot, _)| is_literal(slot))
-            .map(|(slot, gname)| format!("{gname} == {slot}"))
+            .zip(gnames.iter())
+            .filter_map(|(slot, gname)| match slot {
+                FnParam::Literal(v) => Some(format!("{gname} == {v}")),
+                FnParam::Name(_) => None,
+            })
             .collect();
         let mut nest = format!("({body_source})");
         for cond in conds.iter().rev() {
@@ -1721,7 +1733,7 @@ fn compile_fn_clauses(
         }
         acc = format!("({nest})");
     }
-    FnSource::Emit(format!("fn {name}({}) = {acc}\n", gparams.join(", ")))
+    FnSource::Emit(format!("fn {name}({}) = {acc}\n", gnames.join(", ")))
 }
 
 /// Render a function body as numbat source, when it translates:
@@ -1906,21 +1918,18 @@ fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num
             // clauses before variable-only clauses, nearest definition
             // first - a later clause shadows an earlier one of its
             // kind, so a renamed redefinition wins below
-            let arg_matches = |params: &[String]| {
-                params
-                    .iter()
-                    .zip(&arg_values)
-                    .all(|(p, v)| match p.parse::<f64>() {
-                        Ok(literal) => matches!(v, Num::S(x) if *x == literal),
-                        Err(_) => true,
-                    })
+            let arg_matches = |params: &[FnParam]| {
+                params.iter().zip(&arg_values).all(|(p, v)| match p {
+                    FnParam::Literal(literal) => matches!(v, Num::S(x) if *x == *literal),
+                    FnParam::Name(_) => true,
+                })
             };
-            let mut chosen: Option<(&Vec<String>, &Expr)> = None;
+            let mut chosen: Option<(&Vec<FnParam>, &Expr)> = None;
             // the literal partition: any clause carrying a literal
             // pattern, latest first
             for (params, body) in clauses.iter().rev() {
                 if params.len() != args.len()
-                    || !params.iter().any(|p| p.parse::<f64>().is_ok())
+                    || !params.iter().any(|p| matches!(p, FnParam::Literal(_)))
                     || !arg_matches(params)
                 {
                     continue;
@@ -1933,7 +1942,7 @@ fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num
                 // first
                 for (params, body) in clauses.iter().rev() {
                     if params.len() == args.len()
-                        && params.iter().all(|p| p.parse::<f64>().is_err())
+                        && params.iter().all(|p| matches!(p, FnParam::Name(_)))
                     {
                         chosen = Some((params, body));
                         break;
@@ -1967,10 +1976,10 @@ fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num
                 for (param, value) in params.iter().zip(&arg_values) {
                     // a literal pattern (including a negative one:
                     // `-1` is not a bindable name) binds nothing
-                    if param.parse::<f64>().is_ok() {
+                    let Some(name) = param.name() else {
                         continue;
-                    }
-                    frame.vars.insert(param.clone(), value.clone());
+                    };
+                    frame.vars.insert(name.to_string(), value.clone());
                 }
                 let body_result = eval_expr(body, &mut frame, bridge);
                 // the body's own steps belong to the watched line too

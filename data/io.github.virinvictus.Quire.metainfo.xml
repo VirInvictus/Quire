@@ -64,6 +64,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.11.0" date="2026-12-18">
+      <description>
+        <p>Internal refactor: the evaluator split into focused submodules, function parameters became a typed enum, and shared parsing helpers were deduplicated. The unused QuireView subclass is gone. Behavior is unchanged except one corner the spec always intended: a function slot whose text parses as a non-finite float (inf, nan) was a literal pattern before and is a name now.</p>
+      </description>
+    </release>
     <release version="1.10.0" date="2026-12-18">
       <description>
         <p>The two developer torture sheets (Stress Test, Error Zoo) left the template menu; they appear under QUIRE_DEBUG=1.</p>

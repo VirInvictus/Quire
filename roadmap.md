@@ -78,6 +78,7 @@ with every Soulver edge case.
 - **v1.8.0:** Added the live selection sum: two or more selected answers show their dimension-checked sum in the header.
 - **v1.9.0:** Amended the Numbers grammar: underscore separators and hex/binary literals parse on both engine paths.
 - **v1.10.0:** The two dev torture sheets left the template menu; they show under QUIRE_DEBUG=1.
+- **v1.11.0:** Refactor batch: eval.rs split into submodules, typed FnParam parameters, shared date/assignment helpers, QuireView removed.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

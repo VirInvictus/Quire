@@ -45,6 +45,21 @@ pub struct Token {
     pub span: Span,
 }
 
+/// `YYYY-MM-DD` with one- or two-digit month and day. The one
+/// shared shape check for dated snapshots: the tokenizer's `@` stamp
+/// (spec.md "Dated snapshots") and the tag splitter's stamp form
+/// (spec.md "Tags") both validate through this.
+pub(crate) fn is_date_shape(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    parts.len() == 3
+        && (1..=4).contains(&parts[0].len())
+        && parts[1].len() <= 2
+        && parts[2].len() <= 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
+}
+
 pub fn tokenize(src: &str) -> Result<Vec<Token>, QuireError> {
     let b = src.as_bytes();
     let mut out = Vec::new();
@@ -229,15 +244,7 @@ pub fn tokenize(src: &str) -> Result<Vec<Token>, QuireError> {
                         i += 1;
                     }
                     let text = &src[ds..i];
-                    let parts: Vec<&str> = text.split('-').collect();
-                    let shaped = parts.len() == 3
-                        && (1..=4).contains(&parts[0].len())
-                        && parts[1].len() <= 2
-                        && parts[2].len() <= 2
-                        && parts
-                            .iter()
-                            .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()));
-                    if !shaped {
+                    if !is_date_shape(text) {
                         return Err(QuireError::new((start, start + 1), ErrKind::BadChar('@')));
                     }
                     out.push(Token {

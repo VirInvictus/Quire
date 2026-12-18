@@ -45,12 +45,55 @@ pub enum Expr {
     LineRef(u32, Span),
 }
 
+/// One slot in a function definition's parameter list: a bindable
+/// name or a numeric literal pattern (`fact(0) = 1`). The kind is
+/// decided ONCE at parse time, so dispatch and bridge compilation
+/// never re-parse slot text as a float.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FnParam {
+    Name(String),
+    Literal(f64),
+}
+
+impl FnParam {
+    /// The bindable name, for the general-clause paths. A literal
+    /// slot has none (it binds nothing).
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            FnParam::Name(n) => Some(n),
+            FnParam::Literal(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Assign(String, Span, Expr),
     /// `name(a, b) = expression`: the inline function definition.
-    FnDef(String, Vec<String>, Expr, Span),
+    FnDef(String, Vec<FnParam>, Expr, Span),
     Expr(Expr),
+}
+
+/// The `name = rest` split of an assignment line: identifier head,
+/// single `=` (a `==` comparison never splits). The one shared
+/// header rule: the classifier's `is_assignment`, the evaluator's
+/// assignment statement, and the bridge's `let` seeding all ask
+/// this instead of keeping their own copies.
+pub(crate) fn split_assignment(raw: &str) -> Option<(String, &str)> {
+    let trimmed = raw.trim_start();
+    let ident_end = trimmed
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(trimmed.len());
+    if ident_end == 0 {
+        return None;
+    }
+    let name = &trimmed[..ident_end];
+    let rest = trimmed[ident_end..].trim_start();
+    let rest = rest.strip_prefix('=')?;
+    if rest.starts_with('=') {
+        return None;
+    }
+    Some((name.to_string(), rest))
 }
 
 pub fn parse(tokens: &[Token]) -> Result<Stmt, QuireError> {
@@ -148,7 +191,7 @@ fn parse_inner(tokens: &[Token], implicit: bool) -> Result<Stmt, QuireError> {
             // silently DROPPED before, which corrupted dispatch:
             // `f(-1) = 0` recorded the pattern `1`, and `f(a + b) = ..`
             // quietly extracted `[a, b]`.
-            let mut params = Vec::new();
+            let mut params: Vec<FnParam> = Vec::new();
             let mut want_param = true;
             let mut idx = 2;
             while idx < close {
@@ -172,7 +215,7 @@ fn parse_inner(tokens: &[Token], implicit: bool) -> Result<Stmt, QuireError> {
                     // (`f(0, 0) = 1`), only bindable names duplicate
                     Tok::Minus if want_param => {
                         if let Some(Tok::Num(v)) = tokens.get(idx + 1).map(|n| &n.tok) {
-                            params.push(format!("-{v}"));
+                            params.push(FnParam::Literal(-*v));
                             want_param = false;
                             idx += 2;
                         } else {
@@ -180,19 +223,19 @@ fn parse_inner(tokens: &[Token], implicit: bool) -> Result<Stmt, QuireError> {
                         }
                     }
                     Tok::Ident(p) if want_param => {
-                        if params.contains(p) {
+                        if params.iter().any(|slot| slot.name() == Some(p.as_str())) {
                             return Err(QuireError::new(
                                 t.span,
                                 ErrKind::DuplicateParam(p.clone()),
                             ));
                         }
-                        params.push(p.clone());
+                        params.push(FnParam::Name(p.clone()));
                         want_param = false;
                         idx += 1;
                     }
                     // numeric literals are pattern params: `fact(0) = 1`
                     Tok::Num(v) if want_param => {
-                        params.push(format!("{v}"));
+                        params.push(FnParam::Literal(*v));
                         want_param = false;
                         idx += 1;
                     }
@@ -616,7 +659,7 @@ mod tests {
         let toks = tokenize("f(-1) = 0").expect("tokenizes");
         assert!(matches!(
             parse(&toks),
-            Ok(Stmt::FnDef(_, params, _, _)) if params == vec!["-1".to_string()]
+            Ok(Stmt::FnDef(_, params, _, _)) if params == vec![FnParam::Literal(-1.0)]
         ));
         // the grammar rejects what it used to swallow whole
         for src in [
@@ -640,12 +683,12 @@ mod tests {
         let toks = tokenize("f(0, 0) = 1").expect("tokenizes");
         assert!(matches!(
             parse(&toks),
-            Ok(Stmt::FnDef(_, params, _, _)) if params == vec!["0".to_string(), "0".to_string()]
+            Ok(Stmt::FnDef(_, params, _, _)) if params == vec![FnParam::Literal(0.0), FnParam::Literal(0.0)]
         ));
         let toks = tokenize("f(-1, -1) = 0").expect("tokenizes");
         assert!(matches!(
             parse(&toks),
-            Ok(Stmt::FnDef(_, params, _, _)) if params == vec!["-1".to_string(), "-1".to_string()]
+            Ok(Stmt::FnDef(_, params, _, _)) if params == vec![FnParam::Literal(-1.0), FnParam::Literal(-1.0)]
         ));
         let toks = tokenize("f(a, a) = 1").expect("tokenizes");
         assert!(matches!(

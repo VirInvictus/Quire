@@ -9,7 +9,16 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.10.0)
+## Where this stands (updated 2026-12-18, v1.11.0)
+
+v1.11.0 is the refactor batch (#48, #50): eval.rs split into
+eval/{mod,tags,mixed,bridge,codegen,scalar}.rs (mod.rs holds the
+shared state and the fixed-point loop plus the whole test module),
+`Stmt::FnDef` parameters became `FnParam::Name | Literal(f64)` with
+zero string-to-f64 re-parsing, `is_date_shape` lives in tokens.rs
+and `split_assignment` in parser.rs (lib.rs's is_assignment and the
+bridge's let seeding both ask them), and the empty QuireView
+subclass is gone - the editor is a plain sourceview5::View.
 
 v1.10.0 moves the two dev torture sheets out of the template menu
 (#51): they show only under QUIRE_DEBUG=1, while templates.rs
@@ -385,7 +394,7 @@ value accumulating under Unreleased.
   path ONLY: `parser::parse_strict` is the mixed skeleton's
   grammar, so prose remnants never gain products. Because
   value-unit shapes (`5 kg + 300 g`) parse on the scalar path now,
-  `unit_line` in eval.rs catches UnknownName failures on
+  `unit_line` in eval/bridge.rs catches UnknownName failures on
   bridge-known names - the parse-failed route alone no longer
   reaches every unit line. Honest near-miss errors therefore
   surface from the first unknown name, not the parser.

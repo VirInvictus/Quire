@@ -19,7 +19,7 @@ pub use eval::{
     explain_sheet_line, sum_lines,
 };
 pub use format::{format_number, format_number_with};
-pub use parser::{Expr, Stmt, parse, parse_strict};
+pub use parser::{Expr, FnParam, Stmt, parse, parse_strict};
 pub use tokens::{Tok, tokenize};
 pub use units::{completion_names, render, set_exchange_rates, use_test_rates};
 
@@ -110,22 +110,15 @@ pub fn index_sheet(text: &str) -> SheetIndex {
                     index.assignments.push((line.number, name));
                     continue;
                 }
-                if let Some(eq) = t.find('=')
-                    && !t[eq..].starts_with("==")
-                {
-                    let name = t[..eq].trim_end();
+                // the shared header rule decides the name; the
+                // identifier shape is split_assignment's guarantee
+                if let Some((name, _)) = crate::parser::split_assignment(t) {
                     // `total` and `answer` are keywords the parser
                     // rejects (AssignToKeyword), and `of` carries its
                     // own token that can never bind: none of the three
                     // ever index
-                    let valid = name != "total" && name != "answer" && name != "of" && {
-                        let mut chars = name.chars();
-                        let first = chars.next();
-                        first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-                    };
-                    if valid {
-                        index.assignments.push((line.number, name.to_string()));
+                    if name != "total" && name != "answer" && name != "of" {
+                        index.assignments.push((line.number, name));
                     }
                 }
             }
@@ -156,7 +149,7 @@ pub fn index_sheet(text: &str) -> SheetIndex {
 ///   followed by `*`, `/`, `^`, or `(` (a reference line, `milk * 2`);
 /// - a line that is exactly one identifier is a Reference: the sheet
 ///   asking what that name is worth (evaluated leniently, see
-///   eval.rs);
+///   eval/);
 /// - everything else is Text.
 ///
 /// Leading whitespace is insignificant. Classification is shape-only:
@@ -207,7 +200,7 @@ fn is_expression(t: &str) -> bool {
 }
 
 /// A line that is exactly one identifier (`groceries`, `answer`):
-/// classified Reference, evaluated leniently (eval.rs). The keyword
+/// classified Reference, evaluated leniently (eval/). The keyword
 /// `total` never reaches here; it is an Expression first.
 fn is_reference(t: &str) -> bool {
     let mut chars = t.chars();
@@ -241,17 +234,9 @@ fn is_word_expression(t: &str) -> bool {
 }
 
 fn is_assignment(t: &str) -> bool {
-    let Some(eq) = t.find('=') else {
-        return false;
-    };
-    if t[eq..].starts_with("==") {
-        return false;
-    }
-    let name = t[..eq].trim_end();
-    let mut chars = name.chars();
-    let first = chars.next();
-    first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    // the shared header rule (parser.rs split_assignment): identifier
+    // head, single `=`, `==` never counts
+    crate::parser::split_assignment(t).is_some()
 }
 
 #[cfg(test)]

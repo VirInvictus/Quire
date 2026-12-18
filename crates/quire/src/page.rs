@@ -20,7 +20,7 @@ use quire_eval::{SheetIndex, index_sheet};
 /// Fired after each evaluation burst with the fresh sheet index.
 type ReindexCallback = Box<dyn Fn(&SheetIndex)>;
 
-use crate::{styles, view::QuireView};
+use crate::styles;
 
 /// First-run content: the tour. Every computational line must
 /// evaluate (pinned by the test below) - a welcome sheet with an
@@ -139,7 +139,7 @@ whole = total
 type SelectionSumFn = Box<dyn Fn(Option<String>)>;
 
 pub struct QuirePage {
-    pub view: QuireView,
+    pub view: sourceview5::View,
     buffer: sourceview5::Buffer,
     renderer: AnswersRenderer,
     file: RefCell<Option<gio::File>>,
@@ -191,7 +191,7 @@ impl QuirePage {
             buffer.set_style_scheme(Some(&scheme));
         }
 
-        let view = QuireView::with_buffer(&buffer);
+        let view = sourceview5::View::with_buffer(&buffer);
         view.set_wrap_mode(gtk4::WrapMode::Word);
         // breathing room; the answers column lives at the right edge
         view.set_top_margin(16);

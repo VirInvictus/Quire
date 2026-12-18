@@ -116,6 +116,7 @@ jobs:
         run: |
           test -x stage/usr/bin/quire
           test -x stage/usr/bin/quire-cli
+          stage/usr/bin/quire-cli --version
           tar --zstd -cf "quire-${GITHUB_REF_NAME}-x86_64.tar.zst" -C stage .
 
       - name: Create the Release from the tag's verbatim message

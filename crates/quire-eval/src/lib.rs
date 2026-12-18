@@ -115,9 +115,10 @@ pub fn index_sheet(text: &str) -> SheetIndex {
                 {
                     let name = t[..eq].trim_end();
                     // `total` and `answer` are keywords the parser
-                    // rejects (AssignToKeyword): they bind nothing, so
-                    // they never index
-                    let valid = name != "total" && name != "answer" && {
+                    // rejects (AssignToKeyword), and `of` carries its
+                    // own token that can never bind: none of the three
+                    // ever index
+                    let valid = name != "total" && name != "answer" && name != "of" && {
                         let mut chars = name.chars();
                         let first = chars.next();
                         first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
@@ -354,10 +355,11 @@ mod index_tests {
 
     #[test]
     fn keywords_never_index() {
-        // the parser rejects these with AssignToKeyword: they bind
-        // nothing, so the outline must not offer them
-        let sheet = "total = 5\nanswer = 5\nmilk = 3.50\n";
+        // total/answer are rejected with AssignToKeyword and `of`
+        // carries its own token: none of the three ever bind, so the
+        // outline must not offer them
+        let sheet = "total = 5\nanswer = 5\nof = 5\nmilk = 3.50\n";
         let index = index_sheet(sheet);
-        assert_eq!(index.assignments, vec![(3, "milk".to_string())]);
+        assert_eq!(index.assignments, vec![(4, "milk".to_string())]);
     }
 }

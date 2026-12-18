@@ -101,6 +101,7 @@ fn seed_rates_from_cache() {
     if let Some(path) = cache
         && let Ok(xml) = std::fs::read_to_string(&path)
         && xml.contains("<gesmes:Envelope")
+        && xml.contains("<Cube")
         && xml.contains("currency=")
         && xml.contains("rate=")
     {
@@ -121,5 +122,23 @@ fn write_stdout(text: &str) -> bool {
             eprintln!("quire-cli: stdout: {err}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_file;
+
+    #[test]
+    fn take_file_takes_the_first_and_rejects_the_rest() {
+        let mut file = None;
+        take_file(&mut file, "sheet.quire".to_string());
+        assert_eq!(file.as_deref(), Some("sheet.quire"));
+        // a second file exits: one sheet per run
+        let result = std::panic::catch_unwind(|| {
+            let mut file = Some("first".to_string());
+            take_file(&mut file, "second".to_string());
+        });
+        assert!(result.is_err(), "a second file must exit the process");
     }
 }

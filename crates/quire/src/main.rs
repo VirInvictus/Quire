@@ -95,9 +95,8 @@ fn main() -> gtk4::glib::ExitCode {
     });
 
     app.connect_activate(|app| {
-        // re-activation raises the existing window: the
-        // single-window model (spec.md / Phase 4) allows no second
-        // QuireWindow
+        // re-activation raises the existing window: the single-window
+        // model is the Phase 4 decision (roadmap.md), not spec text
         if let Some(win) = crate::window::live_window() {
             win.window().present();
             return;
@@ -118,9 +117,10 @@ fn main() -> gtk4::glib::ExitCode {
                 win
             }
         };
-        // one sheet per window: the last file wins, through the
-        // unsaved-changes discard guard
-        for file in files.iter().rev() {
+        // one sheet per window: files process in order, so the last
+        // one stays displayed; each open runs the unsaved-changes
+        // discard guard
+        for file in files.iter() {
             if let Some(path) = file.path() {
                 win.open_path(path.to_string_lossy().to_string());
             }

@@ -63,6 +63,17 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.5.13" date="2026-12-18">
+      <description>
+        <p>Editing-input fixes: Ctrl+click toggles task checkboxes
+        instead of deleting the bracket, Ctrl+B finds the identifier
+        wherever the cursor sits (and no longer hangs at the sheet's
+        first word), and Tab completes the identifier immediately
+        before the cursor anywhere on a line. The answers column
+        computes in one pass and the debug stats share that
+        evaluation.</p>
+      </description>
+    </release>
     <release version="1.5.12" date="2026-12-18">
       <description>
         <p>Function clause selection follows the spec: literal

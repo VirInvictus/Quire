@@ -514,10 +514,12 @@ impl QuirePage {
     /// Flip the checkbox on a task line: one character replaced, as
     /// a user action so undo reverses it.
     fn toggle_task_at(&self, line: i32, raw: &str) {
-        let Some((at, checked)) = crate::lists::task_box(raw) else {
+        // the helper returns the inner space/x by CHARS: the old -1
+        // arithmetic landed on the `[` and deleted it instead of
+        // toggling (the bug the helper's tests pin)
+        let Some((box_char, checked)) = crate::lists::task_box_char_offset(raw) else {
             return;
         };
-        let box_char = raw[..at + 1].chars().count() - 1;
         let Some(mut start) = self.buffer.iter_at_line(line) else {
             return;
         };
@@ -656,7 +658,7 @@ impl QuirePage {
                     .to_string();
                 let debug = std::env::var("QUIRE_DEBUG").as_deref() == Ok("1");
                 let started = std::time::Instant::now();
-                let cells = answers::compute_with_formats(
+                let (cells, stats) = answers::compute_with_formats_stats(
                     &text,
                     &page.formats.borrow(),
                     crate::settings::answer_decimals(),
@@ -666,7 +668,6 @@ impl QuirePage {
                 page.apply_error_highlights(&cells);
                 page.renderer.set_answers(cells);
                 if debug {
-                    let (_, stats) = quire_eval::evaluate_sheet_stats(&text);
                     let (width, over) = page.renderer.debug_info();
                     eprintln!(
                         "[quire] {} lines, {} passes{}, column {} px, \
@@ -857,22 +858,20 @@ impl QuirePage {
         self.view.scroll_to_iter(&mut iter, 0.0, false, 0.0, 0.0);
     }
 
-    /// The identifier under (or ending at) the cursor, if any.
+    /// The identifier under (or ending at) the cursor, if any. The
+    /// scan is the pure helper's (boundary conditions are slice
+    /// scans, so a cursor on the sheet's first word cannot hang the
+    /// backward walk the old TextIter loop hung on).
     pub fn word_at_cursor(&self) -> Option<String> {
-        let (start, end) = {
-            let ins = self.cursor_iter();
-            let mut s = ins;
-            let mut e = ins;
-            while s.char().is_ascii_alphanumeric() || s.char() == '_' {
-                s.backward_char();
-            }
-            while e.char().is_ascii_alphanumeric() || e.char() == '_' {
-                e.forward_char();
-            }
-            (s, e)
-        };
-        let word = self.buffer.text(&start, &end, true).to_string();
-        if word.is_empty() { None } else { Some(word) }
+        let ins = self.cursor_iter();
+        let line = ins.line();
+        let col = ins.line_offset() as usize;
+        let line_start = self.buffer.iter_at_line(line)?;
+        let mut line_end = line_start;
+        line_end.forward_to_line_end();
+        let raw = self.buffer.text(&line_start, &line_end, true).to_string();
+        let word = crate::cursor::word_at_char_offset(&raw, col)?;
+        Some(word.to_string())
     }
 
     /// Complete the word before the cursor from sheet names bound
@@ -883,20 +882,18 @@ impl QuirePage {
         let ins = self.cursor_iter();
         let mut line_start = ins;
         line_start.set_line_offset(0);
-        let prefix = self.buffer.text(&line_start, &ins, true).to_string();
-        let prefix = prefix.trim_end().to_string();
-        if prefix.is_empty()
-            || !prefix
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_')
-        {
+        let before = self.buffer.text(&line_start, &ins, true).to_string();
+        // the trailing identifier word, untrimmed: whitespace right
+        // before the cursor means no prefix (the old trim_end()
+        // inserted completions after the spaces instead)
+        let Some(prefix) = crate::cursor::completion_prefix_before(&before) else {
             return false;
-        }
+        };
         let cursor_line = ins.line() as usize + 1;
         let text = self
             .buffer
             .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true);
-        let names = quire_eval::completion_names(&text, cursor_line, &prefix);
+        let names = quire_eval::completion_names(&text, cursor_line, prefix);
         if names.len() != 1 {
             return false;
         }

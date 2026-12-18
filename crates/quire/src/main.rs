@@ -4,6 +4,7 @@
 
 mod answers;
 mod currency;
+mod cursor;
 mod fonts;
 mod lists;
 mod page;

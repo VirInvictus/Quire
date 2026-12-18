@@ -9,8 +9,15 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.6.0)
+## Where this stands (updated 2026-12-18, v1.7.0)
 
+v1.7.0 adds the caret-focus reference highlight (#45): a pure
+planner (refs::ref_highlight - target lines + referencing token
+spans in CHARS) feeds two TextTags (full-height accent band on
+targets, token tint on referencing spans) refreshed alongside the
+cursor band with a RefHighlight signature memo; colors ride the
+palette accent and flip with apply_theme. The welcome sheet's Line
+references section carries the tour comment.
 v1.6.0 closes the CLI/GUI parity batch: quire-cli reads the offline
 ECB cache, JSON failed lines carry `"error":true`, the CLI gains
 --version and `--` handling with honest stdin errors, and the meson

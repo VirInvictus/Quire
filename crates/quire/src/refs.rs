@@ -89,6 +89,55 @@ pub fn live_refs(text: &str) -> Vec<RefToken> {
     out
 }
 
+/// The caret-focus highlight plan (spec.md "Line references"): both
+/// directions from the caret's line, computed purely so it can be
+/// table-tested headlessly. The GTK layer bands `target_lines` with
+/// a full-height tag and marks `referencing_spans` (CHAR offsets
+/// within their line's raw text) with a token tint.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RefHighlight {
+    /// One-based lines the caret's own `&N` tokens point at. The
+    /// caret's own line never appears (a self-reference errors and
+    /// banding it would collide with the cursor band).
+    pub target_lines: Vec<u32>,
+    /// `(line, char span)` of the `&N` tokens on OTHER lines that
+    /// reference the caret's line.
+    pub referencing_spans: Vec<(u32, (usize, usize))>,
+}
+
+/// Compute the highlight plan for the caret sitting on one-based
+/// `cursor_line`. Only engine-resolved refs participate ([`live_refs`]:
+/// expression lines, no function bodies, no comments or prose, no
+/// `&0`), so the plan never chases text the engine ignores.
+pub fn ref_highlight(text: &str, cursor_line: u32) -> RefHighlight {
+    let mut out = RefHighlight::default();
+    for t in live_refs(text) {
+        if t.line == cursor_line {
+            if t.value != cursor_line && !out.target_lines.contains(&t.value) {
+                out.target_lines.push(t.value);
+            }
+        } else if t.value == cursor_line {
+            out.referencing_spans.push((t.line, t.span_in_line));
+        }
+    }
+    out.referencing_spans.sort();
+    // the tokens' spans are byte offsets; TextIters count chars, so
+    // the plan converts once here (the same clamp answers.rs applies)
+    if !out.referencing_spans.is_empty() {
+        let raws: Vec<&str> = text.lines().collect();
+        out.referencing_spans = out
+            .referencing_spans
+            .into_iter()
+            .map(|(line, (a, b))| {
+                let raw = raws.get(line as usize - 1).copied().unwrap_or("");
+                let clamp = |byte: usize| raw.get(..byte).map(|s| s.chars().count()).unwrap_or(0);
+                (line, (clamp(a), clamp(b)))
+            })
+            .collect();
+    }
+    out
+}
+
 /// The GTK layer's per-mark state: `label` is the digits currently
 /// displayed for this mark's refs; `clamped` marks a mark created
 /// while its label exceeded the sheet (a forward reference), which
@@ -749,5 +798,56 @@ f(a) = &2 + a
     fn empty_input_is_stable() {
         assert_eq!(converge("", &[], &[]), Converge::default());
         assert!(live_refs("").is_empty());
+    }
+
+    #[test]
+    fn ref_highlight_covers_both_directions() {
+        // forward: the caret's line references a line below it
+        let sheet = "milk = 3.50\n&1 * 2\n8\n";
+        let plan = ref_highlight(sheet, 2);
+        assert_eq!(plan.target_lines, vec![1]);
+        assert!(plan.referencing_spans.is_empty());
+        // backward: the caret sits on a referenced line; the
+        // referencing token's span comes back in CHARS
+        let plan = ref_highlight(sheet, 1);
+        assert!(plan.target_lines.is_empty());
+        assert_eq!(plan.referencing_spans, vec![(2, (0, 2))]);
+    }
+
+    #[test]
+    fn ref_highlight_dedups_and_orders() {
+        // multiple refs on one line, duplicates deduped
+        let sheet = "5\n&1 + &1\n&1 * 3\n";
+        let plan = ref_highlight(sheet, 2);
+        assert_eq!(plan.target_lines, vec![1]);
+        // the caret on the shared target sees EVERY referencing
+        // token, both on line 2 and line 3
+        let plan = ref_highlight(sheet, 1);
+        assert_eq!(
+            plan.referencing_spans,
+            vec![(2, (0, 2)), (2, (5, 7)), (3, (0, 2))]
+        );
+    }
+
+    #[test]
+    fn ref_highlight_skips_what_the_engine_ignores() {
+        // comments, prose, function bodies, and &0 never participate
+        let sheet = "// see &2\nsome words about &1\nf(x) = &1 * x\n&0\n5\n";
+        let plan = ref_highlight(sheet, 5);
+        assert!(plan.target_lines.is_empty());
+        assert!(plan.referencing_spans.is_empty());
+        // a self-reference bands nothing (the cursor band owns the line)
+        let plan = ref_highlight("&1 * 2\n", 1);
+        assert!(plan.target_lines.is_empty());
+        assert!(plan.referencing_spans.is_empty());
+    }
+
+    #[test]
+    fn ref_highlight_spans_sit_between_operators() {
+        // the span covers exactly the &N token, wherever it sits in
+        // the line
+        let sheet = "5\n2 * &1 + 3\n";
+        let plan = ref_highlight(sheet, 1);
+        assert_eq!(plan.referencing_spans, vec![(2, (4, 6))]);
     }
 }

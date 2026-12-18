@@ -93,6 +93,8 @@ fact(6)
 // the sheet re-evaluates until every line is settled
 &67 * 2
 4 * 50
+// move the caret onto a line with &N: its targets band; sit on a
+// targeted line and the referencing tokens tint
 
 ## Mix words with math
 50 apples at 3 each
@@ -161,6 +163,12 @@ pub struct QuirePage {
     /// to the caret's line, plus the line it last painted
     cursor_tag: sourceview5::Tag,
     cursor_line: Cell<i32>,
+    /// the caret-focus reference highlight (#45): a full-height band
+    /// on each line the caret's `&N` tokens point at, and a tint on
+    /// the `&N` tokens on lines referencing the caret's line
+    ref_target_tag: sourceview5::Tag,
+    ref_span_tag: sourceview5::Tag,
+    ref_signature: RefCell<crate::refs::RefHighlight>,
     /// the (line, span) set the error highlights were last painted
     /// from; identical sets skip the teardown/rebuild
     error_signature: RefCell<Vec<(u32, usize, usize)>>,
@@ -203,6 +211,9 @@ impl QuirePage {
             changed_handler: RefCell::new(None),
             cursor_tag: sourceview5::Tag::new(Some("quire-cursor-line")),
             cursor_line: Cell::new(-1),
+            ref_target_tag: sourceview5::Tag::new(Some("quire-ref-target")),
+            ref_span_tag: sourceview5::Tag::new(Some("quire-ref-span")),
+            ref_signature: RefCell::new(crate::refs::RefHighlight::default()),
             error_signature: RefCell::new(Vec::new()),
         });
         Self::wire_evaluation(&page, &buffer);
@@ -450,10 +461,18 @@ impl QuirePage {
         // full-height: the background spans the line's whole height
         // even when the line's text is short
         self.cursor_tag.set_property("background-full-height", true);
+        buffer.tag_table().add(&self.ref_target_tag);
+        // the target band is full-height like the cursor band; the
+        // span tint covers just the &N token
+        self.ref_target_tag
+            .set_property("background-full-height", true);
+        buffer.tag_table().add(&self.ref_span_tag);
+        self.refresh_ref_highlight_colors();
         let page = Rc::downgrade(self);
         let refresh = move |page: &std::rc::Weak<QuirePage>| {
             if let Some(page) = page.upgrade() {
                 page.refresh_cursor_line();
+                page.refresh_ref_highlight();
             }
         };
         let update = {
@@ -489,7 +508,62 @@ impl QuirePage {
         let rgba = gtk4::gdk::RGBA::parse(palette.bg_card)
             .unwrap_or(gtk4::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
         self.cursor_tag.set_property("background-rgba", rgba);
+        self.refresh_ref_highlight_colors();
         self.renderer.queue_draw();
+    }
+
+    /// The two reference-highlight tints ride the active palette's
+    /// accent (the same accent the focus rings use): the target band
+    /// sits quieter than the token tint so the caret's own targets
+    /// read as context, not attention.
+    fn refresh_ref_highlight_colors(&self) {
+        let palette = crate::active_palette();
+        let mut band = gtk4::gdk::RGBA::parse(palette.accent)
+            .unwrap_or(gtk4::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
+        band.set_alpha(0.20);
+        self.ref_target_tag.set_property("background-rgba", band);
+        let mut span = band;
+        span.set_alpha(0.34);
+        self.ref_span_tag.set_property("background-rgba", span);
+    }
+
+    /// The caret-focus reference highlight: recomputed whenever the
+    /// caret's line or the text moves, torn down wholesale when the
+    /// plan changes (the error-highlight memo's shape). Runs outside
+    /// user actions, so the tags never enter undo history.
+    fn refresh_ref_highlight(&self) {
+        let line = self.cursor_iter().line() as u32 + 1;
+        let text = self
+            .buffer
+            .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true);
+        let plan = crate::refs::ref_highlight(&text, line);
+        if *self.ref_signature.borrow() == plan {
+            return;
+        }
+        *self.ref_signature.borrow_mut() = plan.clone();
+        let start = self.buffer.start_iter();
+        let end = self.buffer.end_iter();
+        self.buffer.remove_tag(&self.ref_target_tag, &start, &end);
+        self.buffer.remove_tag(&self.ref_span_tag, &start, &end);
+        for target in &plan.target_lines {
+            let Some(s) = self.buffer.iter_at_line(*target as i32 - 1) else {
+                continue;
+            };
+            let e = self
+                .buffer
+                .iter_at_line(*target as i32)
+                .unwrap_or_else(|| self.buffer.end_iter());
+            self.buffer.apply_tag(&self.ref_target_tag, &s, &e);
+        }
+        for (line, (a, b)) in &plan.referencing_spans {
+            let Some(mut s) = self.buffer.iter_at_line(*line as i32 - 1) else {
+                continue;
+            };
+            s.forward_chars(*a as i32);
+            let mut e = s;
+            e.forward_chars((*b - *a) as i32);
+            self.buffer.apply_tag(&self.ref_span_tag, &s, &e);
+        }
     }
 
     fn refresh_cursor_line(&self) {

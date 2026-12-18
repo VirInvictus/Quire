@@ -246,6 +246,11 @@ line, above or below.
   totals, and
   tags like any expression result. Function bodies cannot use them
   (sheet-positional, like `total`).
+- **Caret focus.** The editor traces the reference graph around the
+  caret: a line carrying `&N` tokens bands each target line `N`, and
+  a caret on line `N` tints the `&N` tokens on the lines referencing
+  it. Presentation only - the tags never enter undo history and
+  never rewrite the sheet.
 
 **Self-updating.** The app keeps `&N` tokens pointing at their line:
 when lines are inserted, deleted, or pasted so that a referenced line

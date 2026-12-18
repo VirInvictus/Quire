@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v1.7.0 (2026-12-18)
+
+- Added (#45): the editor traces the reference graph around the
+  caret. A line carrying `&N` tokens bands each target line `N`,
+  and a caret on line `N` tints the `&N` tokens on the lines
+  referencing it - both directions, in the palette's accent, hidden
+  whenever the caret's line has no reference in play. Presentation
+  only: the tags never enter undo history and never rewrite the
+  sheet.
+
 ## v1.6.0 (2026-12-18)
 
 - Added (#40): `quire-cli` reads the same offline ECB cache the GUI

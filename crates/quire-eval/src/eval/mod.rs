@@ -186,6 +186,12 @@ use mixed::{is_date_word, mixed_line};
 use scalar::{eval_stmt, finish_sum, parse_sheet_lines};
 use tags::split_tags;
 
+/// The step-by-step breakdown of one sheet line (the Ctrl+click
+/// popover, spec.md "The breakdown"): the line's scalar operations,
+/// bottom-up, as `operands = value` strings, evaluated in the full
+/// sheet context so variables and references resolve. None when the
+/// scalar engine does not reduce the line into operations
+/// (quantities, definitions, prose) or the line is out of range.
 pub fn explain_sheet_line(text: &str, line_no: usize) -> Option<Vec<String>> {
     let lines = parse_sheet_lines(text);
     let mut watch = StatsCell::default();
@@ -577,6 +583,19 @@ mod tests {
             Some(Outcome::Quantity(v)) => panic!("expected error, got {v}"),
             None => panic!("expected error, got no cell"),
         }
+    }
+
+    #[test]
+    fn nonfinite_slot_texts_are_names_now() {
+        // `inf`/`nan` parse as f64, so the string params treated
+        // them as literal patterns that never matched (and a fn with
+        // only that clause panicked the bridge compile); FnParam
+        // makes them bindable names, which is what spec.md
+        // "Functions" always said
+        let lines = evaluate_sheet("f(inf) = inf * 2\nf(3)\n");
+        assert_eq!(lines[1].outcome, Some(Outcome::Value(6.0)));
+        let lines = evaluate_sheet("g(nan) = 1\ng(4)\n");
+        assert_eq!(lines[1].outcome, Some(Outcome::Value(1.0)));
     }
 
     #[test]

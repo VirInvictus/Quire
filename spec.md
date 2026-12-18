@@ -460,7 +460,10 @@ line-model sheet, where every line evaluates on its own.
   ordinary expression line: its result joins the sum like any other.
 - **Errors.** Division by zero, unknown names, malformed expressions.
   Infinity and NaN fail their line as out of range, including results
-  from unit-engine functions and overflowing totals. A failed result
+  from unit-engine functions and overflowing totals. A line that
+  exhausts its per-line step budget fails as `computation budget
+  exceeded` - the runaway-computation stop; the cap sits orders of
+  magnitude above any legitimate sheet. A failed result
   leaves bindings, `answer`, and both plain and tagged subtotals intact.
 
 ### Results

@@ -17,27 +17,42 @@ fn main() {
     let mut end_of_opts = false;
     let mut file: Option<String> = None;
     for arg in std::env::args().skip(1) {
-        if end_of_opts {
-            take_file(&mut file, arg);
-            continue;
+        if !end_of_opts {
+            match arg.as_str() {
+                "--json" => {
+                    json = true;
+                    continue;
+                }
+                "--stats" => {
+                    stats = true;
+                    continue;
+                }
+                "-h" | "--help" => {
+                    write_stdout(USAGE);
+                    return;
+                }
+                "-V" | "--version" => {
+                    write_stdout(&format!("quire-cli {}\n", env!("CARGO_PKG_VERSION")));
+                    return;
+                }
+                "--" => {
+                    end_of_opts = true;
+                    continue;
+                }
+                _ if arg.starts_with('-') && arg != "-" => {
+                    eprintln!("quire-cli: unknown argument {arg}\n{USAGE}");
+                    std::process::exit(2);
+                }
+                _ => {}
+            }
         }
-        match arg.as_str() {
-            "--json" => json = true,
-            "--stats" => stats = true,
-            "-h" | "--help" => {
-                write_stdout(USAGE);
-                return;
-            }
-            "-V" | "--version" => {
-                write_stdout(&format!("quire-cli {}\n", env!("CARGO_PKG_VERSION")));
-                return;
-            }
-            "--" => end_of_opts = true,
-            _ if arg.starts_with('-') && arg != "-" => {
-                eprintln!("quire-cli: unknown argument {arg}\n{USAGE}");
-                std::process::exit(2);
-            }
-            _ => take_file(&mut file, arg),
+        // operands land here (everything after `--` included); a
+        // second one reports through the returned error, which the
+        // caller exits on - take_file itself stays unwindable for the
+        // test
+        if let Err(arg) = take_file(&mut file, arg) {
+            eprintln!("quire-cli: unexpected argument {arg}");
+            std::process::exit(2);
         }
     }
     seed_rates_from_cache();
@@ -80,12 +95,15 @@ fn main() {
     }
 }
 
-fn take_file(file: &mut Option<String>, arg: String) {
+/// Take the sheet operand, or report the surplus one: the error
+/// returns to the caller for the exit, so the helper stays testable
+/// in-process (`std::process::exit` cannot be unwound).
+fn take_file(file: &mut Option<String>, arg: String) -> Result<(), String> {
     if file.is_none() {
         *file = Some(arg);
+        Ok(())
     } else {
-        eprintln!("quire-cli: unexpected argument {arg}");
-        std::process::exit(2);
+        Err(arg)
     }
 }
 
@@ -132,13 +150,15 @@ mod tests {
     #[test]
     fn take_file_takes_the_first_and_rejects_the_rest() {
         let mut file = None;
-        take_file(&mut file, "sheet.quire".to_string());
+        take_file(&mut file, "sheet.quire".to_string()).unwrap();
         assert_eq!(file.as_deref(), Some("sheet.quire"));
-        // a second file exits: one sheet per run
-        let result = std::panic::catch_unwind(|| {
-            let mut file = Some("first".to_string());
-            take_file(&mut file, "second".to_string());
-        });
-        assert!(result.is_err(), "a second file must exit the process");
+        // one sheet per run: the surplus operand comes back as the
+        // error the caller exits on
+        assert_eq!(
+            take_file(&mut file, "second".to_string()).unwrap_err(),
+            "second"
+        );
+        // the first operand survives the rejection
+        assert_eq!(file.as_deref(), Some("sheet.quire"));
     }
 }

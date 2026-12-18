@@ -34,8 +34,8 @@ values `2,400`, `950`, and `3,350` live as you type.
   breaks the others
 - Math the way you jot it: `2pi`, `3(4 + 5)`, `(1 + 2)(3 + 4)` all
   multiply without an operator, at `*` precedence; numbers read
-  with underscores and hex/binary literals round-trip (`420_000`,
-  `0x215c`, `0b1010`)
+  with underscores and hex/binary literals (`420_000`, `0x215c`,
+  `0b1010`), and the hex/binary answer formats round-trip
 - Variables, bare references (`groceries` on its own line answers with
   its value), `answer`, and `total` for running subtotals
 - Percentage forms that match how they are spoken: `200 + 15%` is 230,

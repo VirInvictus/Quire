@@ -34,9 +34,27 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The menu's list: the user-facing templates, with the two dev
+/// torture sheets (Stress Test, Error Zoo) visible only under
+/// QUIRE_DEBUG=1 (issue #51). The tests in this module run the FULL
+/// list so the gated sheets keep their coverage regardless.
+pub fn menu_templates() -> Vec<&'static (&'static str, &'static str)> {
+    let debug = std::env::var("QUIRE_DEBUG").as_deref() == Ok("1");
+    menu_templates_for(debug)
+}
+
+/// The env-independent core, so the gate's exclusion is testable
+/// (std::env::set_var is unsafe and racy under a parallel runner).
+fn menu_templates_for(debug: bool) -> Vec<&'static (&'static str, &'static str)> {
+    TEMPLATES
+        .iter()
+        .filter(|(name, _)| debug || !matches!(*name, "Stress Test" | "Error Zoo"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::TEMPLATES;
+    use super::{TEMPLATES, menu_templates_for};
 
     /// The engine's recursion cap (200 quire-call levels) costs
     /// roughly 10 KB of stack per level in debug builds - fine on the
@@ -55,6 +73,24 @@ mod tests {
     /// recipe; every shipped template must compute clean. The Error
     /// Zoo is the exception ON PURPOSE: its contained failures are
     /// the content, asserted in its own test below.
+    #[test]
+    fn the_menu_hides_the_dev_sheets_unless_debug() {
+        // the gated names must exist in TEMPLATES: a rename makes the
+        // gate's literal match fail OPEN (the sheet resurfaces for
+        // every user), so pin their presence here
+        let names: Vec<&str> = TEMPLATES.iter().map(|(n, _)| *n).collect();
+        assert!(names.contains(&"Stress Test"));
+        assert!(names.contains(&"Error Zoo"));
+        let plain = menu_templates_for(false);
+        assert!(!plain.iter().any(|(n, _)| *n == "Stress Test"));
+        assert!(!plain.iter().any(|(n, _)| *n == "Error Zoo"));
+        // debug mode restores them, and the user-facing set is stable
+        let debugged = menu_templates_for(true);
+        assert_eq!(debugged.len(), TEMPLATES.len());
+        assert!(debugged.iter().any(|(n, _)| *n == "Error Zoo"));
+        assert_eq!(plain.len(), TEMPLATES.len() - 2);
+    }
+
     #[test]
     fn templates_have_no_error_cells() {
         with_big_stack(|| {

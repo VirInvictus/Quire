@@ -108,8 +108,8 @@ the sample weighs 0.101 g
 ## Where to go next
 // the menu ships worked templates: a mortgage walkthrough whose
 // headline cites its own derivation, a freelance invoice, a budget
-// with variance, a portfolio, a trip planner, a scientist's lab
-// notebook, and two stress sheets for this very column
+// with variance, a portfolio, a trip planner, and a scientist's lab
+// notebook (the two dev stress sheets ride behind QUIRE_DEBUG=1)
 
 ## Hand-typed price snapshots
 aapl = 10 * 190 @ 2026-10-06 @stocks

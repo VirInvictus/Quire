@@ -66,8 +66,9 @@ values `2,400`, `950`, and `3,350` live as you type.
   2026-10-06`); portfolio, budget (with budget-vs-actual variance),
   trip, a mortgage walkthrough whose summary cites its own
   derivation, a freelance invoice with discount and VAT, a Complex
-  Sample for scientists, and two dev torture sheets (a Stress Test
-  and an Error Zoo) ship as templates in the menu
+  Sample for scientists ship as templates in the menu (the two dev
+  torture sheets, a Stress Test and an Error Zoo, appear under
+  QUIRE_DEBUG=1)
 - Math functions from the engine's prelude: `sqrt(144)` is 12,
   `sin(30 deg)` is 0.5, `log10` and friends work right on a sheet
 - Ctrl+click a math line for its step-by-step breakdown; Ctrl+click
@@ -105,7 +106,7 @@ the step-by-step breakdown popover, task-list checkboxes,
 decimal-aligned answer regions, and the template menu (portfolio,
 budget with actuals, trip, a mortgage walkthrough, a freelance
 invoice, a Complex Sample for scientists, and two dev torture
-sheets: a Stress Test and an Error Zoo). Development continues
+sheets gated behind QUIRE_DEBUG=1). Development continues
 toward budget and portfolio depth.
 
 ## Building

@@ -9,7 +9,16 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.10.0)
+## Where this stands (updated 2026-12-18, v1.11.0)
+
+v1.11.0 is the refactor batch (#48, #50): eval.rs split into
+eval/{mod,tags,mixed,bridge,codegen,scalar}.rs (mod.rs holds the
+shared state and the fixed-point loop plus the whole test module),
+`Stmt::FnDef` parameters became `FnParam::Name | Literal(f64)` with
+zero string-to-f64 re-parsing, `is_date_shape` lives in tokens.rs
+and `split_assignment` in parser.rs (lib.rs's is_assignment and the
+bridge's let seeding both ask them), and the empty QuireView
+subclass is gone - the editor is a plain sourceview5::View.
 
 v1.10.0 moves the two dev torture sheets out of the template menu
 (#51): they show only under QUIRE_DEBUG=1, while templates.rs

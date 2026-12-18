@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v1.11.0 (2026-12-18)
+
+- Internal (#48, #50): the evaluator split along its natural seams
+  (tags, mixed-line recognizers, unit bridge, numbat code
+  generation, scalar walk), function parameters became a typed
+  `FnParam` enum instead of strings re-parsed per dispatch, and the
+  date-shape and assignment-header rules each live in one shared
+  helper. The unused `QuireView` GObject subclass is gone; the
+  editor is a plain `sourceview5::View`. No behavior change: the
+  full suite, script sheets, and templates pass unchanged.
+
 ## v1.10.0 (2026-12-18)
 
 - Changed (#51): the two dev torture sheets (Stress Test, Error

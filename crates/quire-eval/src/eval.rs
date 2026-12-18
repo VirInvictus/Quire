@@ -15,8 +15,9 @@ use numbat::value::Value as UnitValue;
 
 use crate::error::{ErrKind, QuireError};
 use crate::format::format_number;
+use crate::parser::split_assignment;
 use crate::parser::{BinOp, Expr, Stmt, parse, parse_strict};
-use crate::tokens::{Tok, tokenize};
+use crate::tokens::{Tok, is_date_shape, tokenize};
 use crate::units::{self, Bridge};
 use crate::{Line, LineKind};
 
@@ -225,19 +226,6 @@ fn tag_name(after: &str) -> Option<&str> {
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .unwrap_or(after.len());
     Some(&after[..end])
-}
-
-/// `YYYY-MM-DD` with one- or two-digit month and day.
-fn is_date_shape(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('-').collect();
-    parts.len() == 3
-        && !parts[0].is_empty()
-        && parts[0].len() <= 4
-        && parts[1].len() <= 2
-        && parts[2].len() <= 2
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
 }
 
 /// The step-by-step breakdown of one sheet line (the Ctrl+click
@@ -1767,26 +1755,6 @@ fn numbat_source(expr: &Expr) -> Option<String> {
                 .join(", ")
         ),
     })
-}
-
-/// The `name = rest` split of an assignment line. Classification
-/// already guarantees the shape (single `=`, identifier head), so
-/// this only re-finds the split on the raw text.
-fn split_assignment(raw: &str) -> Option<(String, &str)> {
-    let trimmed = raw.trim_start();
-    let ident_end = trimmed
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .unwrap_or(trimmed.len());
-    if ident_end == 0 {
-        return None;
-    }
-    let name = &trimmed[..ident_end];
-    let rest = trimmed[ident_end..].trim_start();
-    let rest = rest.strip_prefix('=')?;
-    if rest.starts_with('=') {
-        return None;
-    }
-    Some((name.to_string(), rest))
 }
 
 fn eval_stmt(

@@ -241,17 +241,9 @@ fn is_word_expression(t: &str) -> bool {
 }
 
 fn is_assignment(t: &str) -> bool {
-    let Some(eq) = t.find('=') else {
-        return false;
-    };
-    if t[eq..].starts_with("==") {
-        return false;
-    }
-    let name = t[..eq].trim_end();
-    let mut chars = name.chars();
-    let first = chars.next();
-    first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    // the shared header rule (parser.rs split_assignment): identifier
+    // head, single `=`, `==` never counts
+    crate::parser::split_assignment(t).is_some()
 }
 
 #[cfg(test)]

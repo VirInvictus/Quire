@@ -53,6 +53,28 @@ pub enum Stmt {
     Expr(Expr),
 }
 
+/// The `name = rest` split of an assignment line: identifier head,
+/// single `=` (a `==` comparison never splits). The one shared
+/// header rule: the classifier's `is_assignment`, the evaluator's
+/// assignment statement, and the bridge's `let` seeding all ask
+/// this instead of keeping their own copies.
+pub(crate) fn split_assignment(raw: &str) -> Option<(String, &str)> {
+    let trimmed = raw.trim_start();
+    let ident_end = trimmed
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(trimmed.len());
+    if ident_end == 0 {
+        return None;
+    }
+    let name = &trimmed[..ident_end];
+    let rest = trimmed[ident_end..].trim_start();
+    let rest = rest.strip_prefix('=')?;
+    if rest.starts_with('=') {
+        return None;
+    }
+    Some((name.to_string(), rest))
+}
+
 pub fn parse(tokens: &[Token]) -> Result<Stmt, QuireError> {
     parse_inner(tokens, true)
 }

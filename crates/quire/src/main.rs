@@ -13,7 +13,6 @@ mod renderer;
 mod settings;
 mod styles;
 mod templates;
-mod view;
 mod window;
 
 use gtk4::prelude::*;

@@ -9,8 +9,15 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.5.12)
+## Where this stands (updated 2026-12-18, v1.5.13)
 
+v1.5.13 fixes the three GUI input bugs (the Ctrl+click checkbox
+off-by-one, the Ctrl+B hang and word extraction, Tab completion's
+line-start-only rule and trailing-space corruption) by extracting
+the pure cursor, completion, and checkbox-offset helpers into
+GTK-free modules with headless tests (the refs.rs pattern), and
+makes the answers column single-pass with the debug stats sharing
+that evaluation.
 v1.5.12 enforces the per-line step budget (exponential recursion
 fails its own line as "computation budget exceeded" in a fraction of
 a second instead of freezing the app) and makes clause selection

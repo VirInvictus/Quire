@@ -104,6 +104,15 @@ pub fn task_box(line: &str) -> Option<(usize, bool)> {
     Some((at, checked))
 }
 
+/// The char offset of the character inside a task checkbox (`[ ]` /
+/// `[x]`), for the click toggle's TextIter math, plus the checked
+/// state. `task_box` finds the `[` by byte; the editor moves
+/// TextIters by chars, so the conversion lives beside the detection.
+pub fn task_box_char_offset(line: &str) -> Option<(usize, bool)> {
+    let (at, checked) = task_box(line)?;
+    Some((line[..at + 1].chars().count(), checked))
+}
+
 /// The line with its checkbox toggled, or None when the line is not
 /// a task item.
 pub fn toggle_task(line: &str) -> Option<String> {
@@ -181,5 +190,21 @@ mod tests {
         assert_eq!(toggle_task("- [ ] milk"), Some("- [x] milk".into()));
         assert_eq!(toggle_task("- [X] milk"), Some("- [ ] milk".into()));
         assert_eq!(toggle_task("- milk"), None);
+    }
+
+    #[test]
+    fn task_box_char_offset_lands_inside_the_brackets() {
+        // the offset is the inner space/x, by chars: the old -1
+        // arithmetic landed on the `[` itself and deleted it
+        let (offset, checked) = task_box_char_offset("- [ ] milk").expect("task");
+        assert_eq!((offset, checked), (3, false));
+        assert_eq!("- [ ] milk".chars().nth(offset), Some(' '));
+        let (offset, checked) = task_box_char_offset("1. [x] milk").expect("task");
+        assert_eq!((offset, checked), (4, true));
+        assert_eq!("1. [x] milk".chars().nth(offset), Some('x'));
+        let (offset, _) = task_box_char_offset("  - [x] buy milk").expect("task");
+        assert_eq!("  - [x] buy milk".chars().nth(offset), Some('x'));
+        // non-task lines answer nothing
+        assert_eq!(task_box_char_offset("- plain item"), None);
     }
 }

@@ -69,11 +69,36 @@ pub fn compute_with_formats(
     formats: &HashMap<u32, LineFormat>,
     max_decimals: Option<u32>,
 ) -> HashMap<u32, AnswerCell> {
-    let mut map: HashMap<u32, AnswerCell> = quire_eval::evaluate_sheet(sheet)
+    compute_with_formats_stats(sheet, formats, max_decimals).0
+}
+
+/// The answer cells plus the stats of the SAME evaluation that built
+/// them (`QUIRE_DEBUG=1` reports what was displayed, not a second
+/// run). One pass over the sheet: the raw lines are collected once
+/// and the region model reads the evaluation's own line kinds, so
+/// there is no second parse and no per-line `lines().nth` scan.
+pub fn compute_with_formats_stats(
+    sheet: &str,
+    formats: &HashMap<u32, LineFormat>,
+    max_decimals: Option<u32>,
+) -> (HashMap<u32, AnswerCell>, quire_eval::SheetStats) {
+    let raw_lines: Vec<&str> = sheet.lines().collect();
+    let (lines, stats) = quire_eval::evaluate_sheet_stats(sheet);
+    // the region model reads the evaluation's own line kinds: one
+    // pass, no second parse
+    let mut region = 0usize;
+    let mut region_of: HashMap<u32, usize> = HashMap::new();
+    for line in &lines {
+        if line.kind == quire_eval::LineKind::Heading {
+            region += 1;
+        }
+        region_of.insert(line.number as u32, region);
+    }
+    let mut map: HashMap<u32, AnswerCell> = lines
         .into_iter()
         .filter_map(|line| {
             let format = formats.get(&(line.number as u32)).copied();
-            let line_raw = sheet.lines().nth(line.number - 1).unwrap_or("");
+            let line_raw = raw_lines.get(line.number - 1).copied().unwrap_or("");
             let cell = match line.outcome? {
                 Outcome::Value(v) => AnswerCell {
                     error_span: None,
@@ -118,8 +143,8 @@ pub fn compute_with_formats(
             Some((line.number as u32, cell))
         })
         .collect();
-    align_regions(sheet, &mut map);
-    map
+    align_regions(&region_of, &mut map);
+    (map, stats)
 }
 
 /// The region model (spec.md "Results"): within each heading region,
@@ -128,15 +153,7 @@ pub fn compute_with_formats(
 /// answers' dots are; the renderer's right alignment then lines every
 /// dot in the region up. Only plain number texts pad - quantities,
 /// errors, hex and bin keep their shapes.
-fn align_regions(text: &str, cells: &mut HashMap<u32, AnswerCell>) {
-    let mut region = 0usize;
-    let mut region_of: HashMap<u32, usize> = HashMap::new();
-    for line in quire_eval::parse_sheet(text) {
-        if line.kind == quire_eval::LineKind::Heading {
-            region += 1;
-        }
-        region_of.insert(line.number as u32, region);
-    }
+fn align_regions(region_of: &HashMap<u32, usize>, cells: &mut HashMap<u32, AnswerCell>) {
     let mut max_frac: HashMap<usize, usize> = HashMap::new();
     for (num, cell) in cells.iter() {
         if cell.is_error {
@@ -291,6 +308,21 @@ mod tests {
         assert_eq!(LineFormat::Hex.next(), LineFormat::Bin);
         assert_eq!(LineFormat::Bin.next(), LineFormat::Standard);
         assert_eq!(LineFormat::Standard.previous(), LineFormat::Bin);
+    }
+
+    #[test]
+    fn stats_share_the_display_evaluation() {
+        // the debug surface reports the same evaluation that built
+        // the cells: identical cells, and the stats describe the
+        // sheet (one pass here, no cap)
+        let sheet = "1 + 1\n# H\n2 * 2\n";
+        let (cells, stats) = compute_with_formats_stats(sheet, &Default::default(), None);
+        // the cells are the formatted values the renderer would show
+        assert_eq!(cells[&1].text, "2");
+        assert_eq!(cells[&3].text, "4");
+        assert_eq!(stats.lines, 3);
+        assert_eq!(stats.passes, 1);
+        assert!(!stats.capped);
     }
 
     #[test]

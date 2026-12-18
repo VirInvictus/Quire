@@ -2,6 +2,27 @@
 
 Newest first.
 
+## v1.5.13 (2026-12-18)
+
+- Fixed (#28): Ctrl+clicking a task checkbox toggles the character
+  inside the brackets again; the click used to delete the `[` and
+  corrupt the line into `- x ] item`.
+- Fixed (#29): Ctrl+B (go to definition) no longer hangs when the
+  cursor sits on the sheet's first identifier, and finds the word
+  wherever the cursor sits in or beside it instead of failing to
+  match on every later line.
+- Fixed (#30): Tab completion works on the identifier immediately
+  before the cursor anywhere on a line (`5 kil<Tab>`,
+  `x = groc<Tab>`, `(groc<Tab>`), no longer corrupts text when
+  trailing spaces precede the cursor, and never triggers on a bare
+  number.
+- Refactored (#49): the answers column computes in one pass (the
+  O(N^2) line scan and the redundant re-parse are gone), and
+  `QUIRE_DEBUG=1` reports stats from the same evaluation that
+  displayed the answers. The cursor, completion, and checkbox
+  offset logic moved into GTK-free helpers with headless tests
+  (the `refs.rs` pattern).
+
 ## v1.5.12 (2026-12-18)
 
 - Fixed (#23): function clause selection follows spec.md exactly -

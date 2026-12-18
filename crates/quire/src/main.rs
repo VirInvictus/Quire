@@ -38,6 +38,12 @@ textview.quire-editor {
 .quire-answers {
   font-family: \"JetBrains Mono\", monospace;
   font-size: 20px;
+}
+
+/* the live selection sum: quiet subtitle under the title */
+.quire-selection-sum {
+  font-size: 11px;
+  color: %FG_DIM%;
 }";
 
 fn resplice() {

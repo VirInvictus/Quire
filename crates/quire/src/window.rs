@@ -3,7 +3,7 @@
 //! line-numbers toggle.
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gtk4::gio;
 use gtk4::glib;
@@ -11,6 +11,22 @@ use gtk4::prelude::*;
 
 use crate::page::QuirePage;
 use crate::settings;
+
+thread_local! {
+    /// The single live window (the single-window model): activate
+    /// raises it, open reuses it, the dark/light flip restyles it. A
+    /// Weak handle: the close path drops it normally.
+    static LIVE: RefCell<Option<Weak<QuireWindow>>> = const { RefCell::new(None) };
+}
+
+/// The live window, if one is up.
+pub(crate) fn live_window() -> Option<Rc<QuireWindow>> {
+    LIVE.with(|l| l.borrow().as_ref().and_then(Weak::upgrade))
+}
+
+pub(crate) fn remember_live(win: &Rc<QuireWindow>) {
+    LIVE.with(|l| *l.borrow_mut() = Some(Rc::downgrade(win)));
+}
 
 #[derive(Clone)]
 pub struct QuireWindow {
@@ -255,11 +271,23 @@ impl QuireWindow {
             gio::SimpleAction::new_stateful("follow-refs", None, &initial.to_variant());
         {
             let settings = settings::get().clone();
+            let page = self.page.clone();
             follow_refs.connect_activate(move |action, _| {
                 let state = action.state().and_then(|v| v.get::<bool>()).unwrap_or(true);
                 let state = !state;
                 action.set_state(&state.to_variant());
                 let _ = settings.set_boolean("follow-refs", state);
+                if state {
+                    // turning follow-refs back on starts from the
+                    // empty mark table the off-turn dropped: rebuild
+                    // against the CURRENT text, or the first edit
+                    // anchors marks to shifted line numbers
+                    let text = page
+                        .buffer()
+                        .text(&page.buffer().start_iter(), &page.buffer().end_iter(), true)
+                        .to_string();
+                    page.rebuild_ref_marks(&text);
+                }
             });
         }
         self.window.add_action(&follow_refs);
@@ -407,6 +435,7 @@ impl QuireWindow {
     /// save goes through save-as, like a fresh sheet).
     fn action_template(&self, id: &str) {
         let page = self.page.clone();
+        let win = self.clone();
         let id = id.to_string();
         self.with_discard_check(move || {
             if let Some((_, sheet)) = crate::templates::TEMPLATES
@@ -414,15 +443,28 @@ impl QuireWindow {
                 .find(|(name, _)| name.to_lowercase() == id)
             {
                 page.load(sheet, None);
+                // set_text on a clean buffer emits no modified signal,
+                // so the title must be told directly
+                win.update_title();
+                win.build_menu();
             }
         });
     }
 
     fn action_new(&self) {
         let page = self.page.clone();
+        let win = self.clone();
         self.with_discard_check(move || {
             page.reset_to_new();
+            win.update_title();
+            win.build_menu();
         });
+    }
+
+    /// The page behind this window (the dark/light flip reaches the
+    /// buffer's scheme and cursor band through it).
+    pub fn page(&self) -> &Rc<QuirePage> {
+        &self.page
     }
 
     /// Read the `ms` (maybe-string) last-folder key. The string
@@ -461,13 +503,7 @@ impl QuireWindow {
                         {
                             if let Some(path) = file.path() {
                                 settings::push_recent(&path.to_string_lossy());
-                                let _ = settings::get().set_string(
-                                    "last-folder",
-                                    &path
-                                        .parent()
-                                        .map(|p| p.to_string_lossy())
-                                        .unwrap_or_default(),
-                                );
+                                settings::set_last_folder(path.parent().and_then(|p| p.to_str()));
                             }
                             win.update_title();
                             win.build_menu();
@@ -478,7 +514,7 @@ impl QuireWindow {
         });
     }
 
-    fn open_path(&self, path: String) {
+    pub(crate) fn open_path(&self, path: String) {
         let page = self.page.clone();
         let win = self.clone();
         self.with_discard_check(move || {
@@ -510,7 +546,7 @@ impl QuireWindow {
         let win = self.clone();
         let dialog = gtk4::FileDialog::new();
         dialog.set_title("Save Sheet As");
-        dialog.set_initial_name(Some(&format!("{}.quire", page.display_name())));
+        dialog.set_initial_name(Some(&save_as_initial_name(&page.display_name())));
         if !folder.is_empty() {
             let initial = gio::File::for_path(folder);
             dialog.set_initial_folder(Some(&initial));
@@ -529,13 +565,7 @@ impl QuireWindow {
                     {
                         if let Some(path) = file.path() {
                             settings::push_recent(&path.to_string_lossy());
-                            let _ = settings::get().set_string(
-                                "last-folder",
-                                &path
-                                    .parent()
-                                    .map(|p| p.to_string_lossy())
-                                    .unwrap_or_default(),
-                            );
+                            settings::set_last_folder(path.parent().and_then(|p| p.to_str()));
                         }
                         win.update_title();
                         win.build_menu();
@@ -543,5 +573,31 @@ impl QuireWindow {
                 }
             ),
         );
+    }
+}
+
+/// Save As's proposed filename: `.quire` appends only when the
+/// display name carries no extension, so an already-saved sheet does
+/// not propose `budget.quire.quire`.
+fn save_as_initial_name(display_name: &str) -> String {
+    if display_name.contains('.') {
+        display_name.to_string()
+    } else {
+        format!("{display_name}.quire")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::save_as_initial_name as initial;
+
+    #[test]
+    fn save_as_proposes_the_name_without_doubling_the_extension() {
+        // untitled gains the extension; an already-saved sheet keeps
+        // its own; another extension keeps itself (sheets save as any
+        // text file)
+        assert_eq!(initial("Untitled"), "Untitled.quire");
+        assert_eq!(initial("budget.quire"), "budget.quire");
+        assert_eq!(initial("notes.md"), "notes.md");
     }
 }

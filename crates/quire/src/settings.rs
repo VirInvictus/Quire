@@ -57,6 +57,17 @@ pub fn follow_refs() -> bool {
     get().boolean("follow-refs")
 }
 
+/// The `ms` (maybe-string) last-folder key writes through the typed
+/// variant API: `set_string` builds an `s` variant that GIO rejects
+/// for an `ms` key, and the `let _ =` at both call sites swallowed
+/// that rejection, so the folder never persisted.
+pub fn set_last_folder(folder: Option<&str>) {
+    // a schema mismatch here would be the type-mismatch bug again:
+    // the ms key takes the Option<String> variant, so the write
+    // cannot fail once the schema is installed
+    let _ = get().set_value("last-folder", &folder.map(str::to_string).to_variant());
+}
+
 /// The currency refresh interval in hours (the ECB publishes daily;
 /// 24 is the default).
 pub fn currency_refresh_hours() -> i32 {

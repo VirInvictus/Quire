@@ -9,8 +9,18 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.5.13)
+## Where this stands (updated 2026-12-18, v1.5.14)
 
+v1.5.14 hardens the document lifecycle and desktop integration: the
+currency cache validates fetched XML and writes atomically,
+settings::install precedes every settings::get (startup no longer
+aborts on an uninstalled schema), the file monitor filters events
+and skips its own writes (a save no longer self-reloads; an external
+write still reloads), load() clears per-sheet state, the dark/light
+flip restyles scheme + band + answers through page.apply_theme, the
+app opens command-line files (HANDLES_OPEN + Exec=quire %f) and
+re-activates the single window, and quire.lang styles trailing
+comments, drops +-prose from math lines, and colors &N-led lines.
 v1.5.13 fixes the three GUI input bugs (the Ctrl+click checkbox
 off-by-one, the Ctrl+B hang and word extraction, Tab completion's
 line-start-only rule and trailing-space corruption) by extracting

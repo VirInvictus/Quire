@@ -2,7 +2,7 @@
 Name=Quire
 GenericName=Notepad Calculator
 Comment=Plain-text sheets where prose and math share the page
-Exec=quire
+Exec=quire %f
 Icon=io.github.virinvictus.Quire
 Terminal=false
 Type=Application

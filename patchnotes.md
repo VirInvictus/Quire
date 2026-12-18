@@ -2,6 +2,41 @@
 
 Newest first.
 
+## v1.5.14 (2026-12-18)
+
+- Fixed (#31): the currency cache no longer reads GSettings before
+  the schema installs (startup could abort on an uninstalled schema
+  when a cached rates file existed), and a rates fetch validates
+  before it touches the cache: a 10-second timeout, non-success
+  statuses rejected, the body checked for the ECB envelope and rate
+  entries, and the write lands through a temp file and atomic rename.
+  A captive portal or ECB outage can no longer overwrite a working
+  offline cache with an error page.
+- Fixed (#32): the last-folder preference persists again (the write
+  used set_string against a maybe-string key, which GIO rejected
+  silently), and Save As no longer proposes `budget.quire.quire` for
+  an already-saved sheet.
+- Fixed (#33): saving a sheet no longer self-reloads it (cursor and
+  undo history survive Ctrl+S; an external write to a clean sheet
+  still reloads), loading a sheet clears stale per-line format
+  overrides and restores the cursor band, New and New from template
+  update the title, re-enabling follow-refs rebuilds its mark table
+  so the first edit renumbers accurately, and the error-highlight
+  memo compares sorted spans.
+- Fixed (#35): the dark/light flip now updates the style scheme, the
+  cursor band, and the answers column, not just CSS; the bundled
+  scheme and language extraction compares file CONTENTS instead of
+  lengths, so same-length updates (a hex color change) reach the
+  extracted copies.
+- Fixed (#36): Quire opens a sheet passed on the command line or
+  from a file manager (`Exec=quire %f`, HANDLES_OPEN), re-activating
+  a running instance raises the existing window instead of spawning
+  a second one or stacking signal handlers, and the one-time process
+  setup moved to startup.
+- Fixed (#38): quire.lang styles trailing `//` comments as comments
+  (not blue variables), stops highlighting identifier-plus-prose
+  lines as math, and colors identifiers on `&N`-led expression lines.
+
 ## v1.5.13 (2026-12-18)
 
 - Fixed (#28): Ctrl+clicking a task checkbox toggles the character

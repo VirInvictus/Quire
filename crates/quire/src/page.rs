@@ -248,12 +248,21 @@ impl QuirePage {
     pub fn load(self: &Rc<Self>, text: &str, file: Option<gio::File>) {
         self.loading.set(true);
         self.buffer.set_text(text);
+        // per-line format overrides belong to the OLD sheet's line
+        // numbers: a new sheet starts clean, and the error-signature
+        // memo must follow (the loaded text's errors are a new set)
+        self.formats.borrow_mut().clear();
+        *self.error_signature.borrow_mut() = Vec::new();
         self.rebuild_ref_marks(text);
         self.buffer.set_modified(false);
         self.loading.set(false);
         *self.file.borrow_mut() = file.clone();
         self.watch(file.as_ref());
-        self.renderer.set_answers(answers::compute(text));
+        // set_text wiped every tag including the cursor band: the -1
+        // reset forces refresh_cursor_line to re-apply at line 0
+        self.cursor_line.set(-1);
+        self.refresh_answers();
+        self.refresh_cursor_line();
     }
 
     /// Save the sheet to `file`; returns the IO error message on
@@ -311,12 +320,42 @@ impl QuirePage {
         match file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) {
             Ok(monitor) => {
                 let page = Rc::downgrade(self);
-                monitor.connect_changed(move |_monitor, _other, _file, _event| {
+                monitor.connect_changed(move |_monitor, _other, _file, event| {
                     let Some(page) = page.upgrade() else { return };
                     if page.loading.get() || page.buffer.is_modified() {
                         return;
                     }
+                    // only real content changes reload: attribute
+                    // churn and deletions are not edits
+                    if !matches!(
+                        event,
+                        gio::FileMonitorEvent::ChangesDoneHint
+                            | gio::FileMonitorEvent::Created
+                            | gio::FileMonitorEvent::MovedIn
+                    ) {
+                        return;
+                    }
+                    // a save's own events arrive asynchronously, after
+                    // `loading` cleared: when the file's bytes equal the
+                    // buffer's, the event is our own write, never an
+                    // external edit
                     let file = page.file.borrow().clone();
+                    let Some(file) = file else { return };
+                    let matches_buffer = file
+                        .path()
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .is_some_and(|on_disk| {
+                            let buffer = page.buffer.text(
+                                &page.buffer.start_iter(),
+                                &page.buffer.end_iter(),
+                                true,
+                            );
+                            on_disk == buffer.as_str()
+                        });
+                    if matches_buffer {
+                        return;
+                    }
+                    let file = Some(file);
                     if let Some(file) = file
                         && page.open(&file).is_ok()
                     {
@@ -437,6 +476,22 @@ impl QuirePage {
     /// Repaint the band: drop the tag from the previous line, apply
     /// it across the caret's line (start of line to start of the
     /// next; the full-height flag paints the line's own height).
+    /// The dark/light flip re-styles everything CSS cannot reach:
+    /// the buffer's style scheme (syntax colors and the scheme-sourced
+    /// answer-cell colors), and the cursor band's tag. TextTag
+    /// property changes repaint the tagged ranges, so the current
+    /// line's band updates with the tag.
+    pub(crate) fn apply_theme(&self, dark: bool) {
+        if let Some(scheme) = crate::styles::scheme(dark) {
+            self.buffer.set_style_scheme(Some(&scheme));
+        }
+        let palette = crate::active_palette();
+        let rgba = gtk4::gdk::RGBA::parse(palette.bg_card)
+            .unwrap_or(gtk4::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
+        self.cursor_tag.set_property("background-rgba", rgba);
+        self.renderer.queue_draw();
+    }
+
     fn refresh_cursor_line(&self) {
         let line = self.cursor_iter().line();
         if line == self.cursor_line.get() {
@@ -782,7 +837,7 @@ impl QuirePage {
     /// Load/reload: refs read as authored. The old mark set dies
     /// (set_text collapses every mark to offset 0) and a fresh one
     /// anchors at the parsed numbers.
-    fn rebuild_ref_marks(&self, text: &str) {
+    pub(crate) fn rebuild_ref_marks(&self, text: &str) {
         self.drop_ref_marks();
         if !crate::settings::follow_refs() {
             return;
@@ -950,10 +1005,14 @@ impl QuirePage {
         // unchanged error sets are common (most bursts edit one line);
         // skipping the teardown/rebuild keeps error lines from
         // repainting every pass
-        let signature: Vec<(u32, usize, usize)> = cells
+        let mut signature: Vec<(u32, usize, usize)> = cells
             .iter()
             .filter_map(|(num, cell)| cell.error_span.map(|(a, b)| (*num, a, b)))
             .collect();
+        // HashMap iteration order varies across rebuilt maps; the
+        // memo compares SEQUENCES, so an unsorted signature defeats
+        // itself on multi-error sheets
+        signature.sort_unstable();
         if *self.error_signature.borrow() == signature {
             return;
         }

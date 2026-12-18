@@ -60,27 +60,71 @@ fn main() -> gtk4::glib::ExitCode {
     // first run renders in JetBrains Mono without a restart
     fonts::ensure_installed();
 
-    // seed the ECB reference rates (cache first, background refresh)
-    // before any sheet can name a currency
-    currency::ensure();
-
     let app = gtk4::Application::builder()
         .application_id("io.github.virinvictus.Quire")
+        // the desktop entry advertises .quire files: the binary must
+        // accept one on the command line (Exec=quire %f)
+        .flags(gtk4::gio::ApplicationFlags::HANDLES_OPEN)
         .build();
 
-    app.connect_activate(|app| {
+    // one-time process setup, in startup: re-activating a running
+    // Quire re-enters activate, and everything here must run exactly
+    // once or signal handlers stack, glib-compile-schemas respawns,
+    // and the manager search paths re-append
+    app.connect_startup(|app| {
         use vir_gtk::portal;
         portal::init(None, None, true);
-        portal::connect_dark_changed(app, |_| resplice());
+        portal::connect_dark_changed(app, |dark| {
+            resplice();
+            // the flip re-styles everything CSS cannot reach: the
+            // buffer's scheme, the cursor band, the answers column
+            if let Some(win) = crate::window::live_window() {
+                win.page().apply_theme(dark);
+            }
+        });
         resplice();
 
         // schema, language spec, and schemes must be in place before
-        // the first window and buffer ask for them
+        // the first window and buffer ask for them - and settings
+        // before the currency cache reads its GSettings interval
+        // (currency::ensure -> stale -> settings::get aborts on an
+        // uninstalled schema)
         settings::install();
         styles::install();
+        currency::ensure();
+    });
 
-        let win = window::QuireWindow::new(app);
-        win.window().present();
+    app.connect_activate(|app| {
+        // re-activation raises the existing window: the
+        // single-window model (spec.md / Phase 4) allows no second
+        // QuireWindow
+        if let Some(win) = crate::window::live_window() {
+            win.window().present();
+            return;
+        }
+        let win = std::rc::Rc::new(window::QuireWindow::new(app));
+        crate::window::remember_live(&win);
+    });
+
+    app.connect_open(|app, files, _| {
+        let win = match crate::window::live_window() {
+            Some(win) => {
+                win.window().present();
+                win
+            }
+            None => {
+                let win = std::rc::Rc::new(window::QuireWindow::new(app));
+                crate::window::remember_live(&win);
+                win
+            }
+        };
+        // one sheet per window: the last file wins, through the
+        // unsaved-changes discard guard
+        for file in files.iter().rev() {
+            if let Some(path) = file.path() {
+                win.open_path(path.to_string_lossy().to_string());
+            }
+        }
     });
 
     app.run()

@@ -385,7 +385,10 @@ impl QuirePage {
             if ctrl && name.as_deref() == Some("c") && !page.buffer.has_selection() {
                 let line = page.cursor_iter().line() as u32 + 1;
                 if let Some(cell) = page.answer_for_line(line) {
-                    page.copy_to_clipboard(&cell.text);
+                    // region alignment pads integer cells to the
+                    // decimal-point column: the clipboard takes the
+                    // VALUE, not the visual padding
+                    page.copy_to_clipboard(cell.text.trim_end());
                     return glib::Propagation::Stop;
                 }
                 return glib::Propagation::Proceed;

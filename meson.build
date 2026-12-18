@@ -37,21 +37,24 @@ cargo = find_program('cargo')
 # incremental logic without meson tracking the Rust source tree.
 cargo_options = ['--manifest-path', meson.project_source_root() / 'Cargo.toml']
 cargo_options += ['--release']
-cargo_options += ['--package', 'quire']
+# both binaries ship: the GUI app and the headless CLI (the tarball
+# and the installed prefix carry quire-cli beside quire)
+cargo_options += ['--package', 'quire', '--package', 'quire-cli']
 
 custom_target(
   'cargo-build',
   build_by_default: true,
   build_always_stale: true,
-  output: 'quire',
+  output: ['quire', 'quire-cli'],
   console: true,
   install: true,
-  install_dir: bindir,
+  install_dir: [bindir, bindir],
   command: [
     'env',
     'CARGO_TARGET_DIR=' + meson.project_build_root() / 'cargo-target',
     cargo, 'build', cargo_options,
-    '&&', 'cp', meson.project_build_root() / 'cargo-target' / 'release' / 'quire', '@OUTPUT@',
+    '&&', 'cp', meson.project_build_root() / 'cargo-target' / 'release' / 'quire', '@OUTPUT0@',
+    '&&', 'cp', meson.project_build_root() / 'cargo-target' / 'release' / 'quire-cli', '@OUTPUT1@',
   ],
 )
 

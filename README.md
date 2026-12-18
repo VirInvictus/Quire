@@ -116,6 +116,12 @@ terminals, scripts, and agents:
     cargo run -p quire-cli -- sheet.quire
     quire-cli --json sheet.quire    # machine-readable answers
     printf '2 + 2\n' | quire-cli    # a sheet from stdin
+    quire-cli --version
+
+JSON failed lines carry `"error":true`, so scripts never
+string-match error text; currency sheets read the same offline
+cache the GUI keeps. The Meson install (and the release tarball)
+ships `quire-cli` beside `quire`.
 
 Or the full desktop install through Meson, which puts the binary,
 desktop entry, icons, `.quire` mime type, and GSettings schema in

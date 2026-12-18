@@ -2,7 +2,7 @@
 //! column as plain text or JSON, for terminals and agents. Pure
 //! functions over the engine; the binary is the thin part.
 
-use quire_eval::{LineOutcome, SheetStats, evaluate_sheet, evaluate_sheet_stats};
+use quire_eval::{LineOutcome, Outcome, SheetStats, evaluate_sheet, evaluate_sheet_stats};
 
 /// Render a sheet and report its fixed-point statistics.
 pub fn render_with_stats(sheet: &str, json: bool) -> (String, SheetStats) {
@@ -71,6 +71,11 @@ fn format_json(sheet: &str, outcomes: &[LineOutcome]) -> String {
         ));
         if let Some(o) = &line.outcome {
             out.push_str(&format!(",\"answer\":\"{}\"", escaped(&o.render())));
+            // agents and scripts must not string-match error text to
+            // detect failures: the discriminator rides the object
+            if matches!(o, Outcome::Failed(_)) {
+                out.push_str(",\"error\":true");
+            }
         }
         out.push('}');
     }
@@ -148,10 +153,23 @@ mod tests {
             out,
             concat!(
                 "{\"lines\":[{\"n\":1,\"raw\":\"7\",\"answer\":\"7\"},",
-                "{\"n\":2,\"raw\":\"x = exp(1000)\",\"answer\":\"result out of range\"},",
+                "{\"n\":2,\"raw\":\"x = exp(1000)\",\"answer\":\"result out of range\",\"error\":true},",
                 "{\"n\":3,\"raw\":\"answer\",\"answer\":\"7\"},",
                 "{\"n\":4,\"raw\":\"total\",\"answer\":\"14\"}]}\n"
             )
+        );
+    }
+
+    #[test]
+    fn json_flags_failed_lines_and_leaves_values_untouched() {
+        let out = render_json("1 / 0\n2 + 2\n");
+        assert!(
+            out.contains("\"raw\":\"1 / 0\",\"answer\":\"division by zero\",\"error\":true"),
+            "{out}"
+        );
+        assert!(
+            out.contains("\"raw\":\"2 + 2\",\"answer\":\"4\"}"),
+            "{out}: value lines carry no error flag"
         );
     }
 

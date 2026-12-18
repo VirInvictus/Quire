@@ -72,6 +72,8 @@ with every Soulver edge case.
 - **v1.5.4 to v1.5.6:** Hardened reference passes, grammar, and result semantics.
 - **v1.5.7 to v1.5.9:** Updated GTK styling, rejected invalid numeric results, and hardened CLI output and stats.
 - **v1.5.10 to v1.5.12:** Repaired the script-test net and large-value rendering, repaired the unit-bridge family (datetimes, line references, mixed lines, bridged functions), and enforced the step budget and spec-exact clause selection.
+- **v1.5.13 to v1.5.14:** Repaired the editor's input handlers over pure cursor helpers, hardened the document lifecycle and desktop integration, and validated the currency cache path.
+- **v1.6.0:** Shipped quire-cli beside the app in installs and tarballs, with offline currency parity and a JSON error flag; surfaced editor I/O errors and indexed function definitions.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

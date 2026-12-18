@@ -100,11 +100,25 @@ pub fn index_sheet(text: &str) -> SheetIndex {
         match line.kind {
             LineKind::Expression => {
                 let t = line.raw.trim();
+                // a function definition indexes like an assignment
+                // (spec.md "Definition sheets": the outline lists every
+                // bound name, and Ctrl+B jumps to any of them); the
+                // parser decides the shape
+                if let Ok(toks) = crate::tokens::tokenize(t)
+                    && let Ok(crate::parser::Stmt::FnDef(name, ..)) = crate::parser::parse(&toks)
+                {
+                    index.assignments.push((line.number, name));
+                    continue;
+                }
                 if let Some(eq) = t.find('=')
                     && !t[eq..].starts_with("==")
                 {
                     let name = t[..eq].trim_end();
-                    let valid = {
+                    // `total` and `answer` are keywords the parser
+                    // rejects (AssignToKeyword), and `of` carries its
+                    // own token that can never bind: none of the three
+                    // ever index
+                    let valid = name != "total" && name != "answer" && name != "of" && {
                         let mut chars = name.chars();
                         let first = chars.next();
                         first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
@@ -318,5 +332,34 @@ mod tests {
         assert_eq!(numbers, vec![1, 2, 3]);
         let kinds: Vec<_> = sheet.iter().map(|l| l.kind).collect();
         assert_eq!(kinds, vec![K::Expression, K::Blank, K::Expression]);
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::index_sheet;
+
+    #[test]
+    fn function_definitions_index_beside_assignments() {
+        let sheet = "milk = 3.50\nfact(n) = n * fact(n - 1)\nfact(0) = 1\n";
+        let index = index_sheet(sheet);
+        assert_eq!(
+            index.assignments,
+            vec![
+                (1, "milk".to_string()),
+                (2, "fact".to_string()),
+                (3, "fact".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn keywords_never_index() {
+        // total/answer are rejected with AssignToKeyword and `of`
+        // carries its own token: none of the three ever bind, so the
+        // outline must not offer them
+        let sheet = "total = 5\nanswer = 5\nof = 5\nmilk = 3.50\n";
+        let index = index_sheet(sheet);
+        assert_eq!(index.assignments, vec![(4, "milk".to_string())]);
     }
 }

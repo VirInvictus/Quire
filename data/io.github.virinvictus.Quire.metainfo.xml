@@ -47,6 +47,7 @@
 
   <provides>
     <binary>quire</binary>
+    <binary>quire-cli</binary>
     <mediatype>application/x-quire</mediatype>
   </provides>
 
@@ -63,6 +64,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.6.0" date="2026-12-18">
+      <description>
+        <p>Command-line and editor polish: quire-cli reads the offline
+        currency cache, flags failed lines in its JSON output, and
+        gains --version and -- handling; the meson install and the
+        release tarball now ship quire-cli beside quire; open, save,
+        and recent failures report what went wrong instead of failing
+        silently; menu labels render underscores literally; Ctrl+C
+        copies answer values without alignment padding; and the
+        outline indexes function definitions.</p>
+      </description>
+    </release>
     <release version="1.5.14" date="2026-12-18">
       <description>
         <p>Lifecycle and desktop fixes: the currency cache validates

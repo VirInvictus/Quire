@@ -131,14 +131,17 @@ impl QuireWindow {
             let menu = gio::Menu::new();
             for (line, title) in &index.headings {
                 menu.append(
-                    Some(&title.to_string()),
+                    Some(&escape_menu_label(title)),
                     Some(&format!("win.goto-heading({line})")),
                 );
             }
             if !index.assignments.is_empty() {
                 let defs = gio::Menu::new();
                 for (line, name) in &index.assignments {
-                    defs.append(Some(name), Some(&format!("win.goto-heading({line})")));
+                    defs.append(
+                        Some(&escape_menu_label(name)),
+                        Some(&format!("win.goto-heading({line})")),
+                    );
                 }
                 let label = if index.headings.is_empty() {
                     None
@@ -356,7 +359,7 @@ impl QuireWindow {
             // embedded quotes and backslashes in the path first
             let escaped = path.replace('\\', "\\\\").replace('\'', "\\'");
             recent_section.append(
-                Some(&format!("Reopen {label}")),
+                Some(&format!("Reopen {}", escape_menu_label(&label))),
                 Some(&format!("win.recent('{escaped}')")),
             );
         }
@@ -504,15 +507,24 @@ impl QuireWindow {
                     #[strong]
                     win,
                     move |result| {
-                        if let Ok(file) = result
-                            && page.open(&file).is_ok()
-                        {
-                            if let Some(path) = file.path() {
-                                settings::push_recent(&path.to_string_lossy());
-                                settings::set_last_folder(path.parent().and_then(|p| p.to_str()));
+                        if let Ok(file) = result {
+                            match page.open(&file) {
+                                Ok(()) => {
+                                    if let Some(path) = file.path() {
+                                        settings::push_recent(&path.to_string_lossy());
+                                        settings::set_last_folder(
+                                            path.parent().and_then(|p| p.to_str()),
+                                        );
+                                    }
+                                    win.update_title();
+                                    win.build_menu();
+                                }
+                                // a missing or unwritable file must not
+                                // fail silently (action_save's precedent)
+                                Err(message) => {
+                                    win.title.set_text(&format!("Open failed: {message}"));
+                                }
                             }
-                            win.update_title();
-                            win.build_menu();
                         }
                     }
                 ),
@@ -525,10 +537,18 @@ impl QuireWindow {
         let win = self.clone();
         self.with_discard_check(move || {
             let file = gio::File::for_path(&path);
-            if page.open(&file).is_ok() {
-                settings::push_recent(&path);
-                win.update_title();
-                win.build_menu();
+            match page.open(&file) {
+                Ok(()) => {
+                    settings::push_recent(&path);
+                    win.update_title();
+                    win.build_menu();
+                }
+                Err(message) => {
+                    // recents and drag-and-drop land here: a stale
+                    // recent entry or a moved file says why it didn't
+                    // open
+                    win.title.set_text(&format!("Open failed: {message}"));
+                }
             }
         });
     }
@@ -566,15 +586,22 @@ impl QuireWindow {
                 #[strong]
                 win,
                 move |result| {
-                    if let Ok(file) = result
-                        && page.save_to(&file).is_ok()
-                    {
-                        if let Some(path) = file.path() {
-                            settings::push_recent(&path.to_string_lossy());
-                            settings::set_last_folder(path.parent().and_then(|p| p.to_str()));
+                    if let Ok(file) = result {
+                        match page.save_to(&file) {
+                            Ok(()) => {
+                                if let Some(path) = file.path() {
+                                    settings::push_recent(&path.to_string_lossy());
+                                    settings::set_last_folder(
+                                        path.parent().and_then(|p| p.to_str()),
+                                    );
+                                }
+                                win.update_title();
+                                win.build_menu();
+                            }
+                            Err(message) => {
+                                win.title.set_text(&format!("Save failed: {message}"));
+                            }
                         }
-                        win.update_title();
-                        win.build_menu();
                     }
                 }
             ),
@@ -593,9 +620,17 @@ fn save_as_initial_name(display_name: &str) -> String {
     }
 }
 
+/// GTK menu labels parse `_` as a mnemonic marker: double it so
+/// bound names like `per_day` and recent files like `my_budget.quire`
+/// render literally instead of losing the underscore and underlining
+/// a letter.
+fn escape_menu_label(label: &str) -> String {
+    label.replace('_', "__")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::save_as_initial_name as initial;
+    use super::{escape_menu_label as esc, save_as_initial_name as initial};
 
     #[test]
     fn save_as_proposes_the_name_without_doubling_the_extension() {
@@ -605,5 +640,14 @@ mod tests {
         assert_eq!(initial("Untitled"), "Untitled.quire");
         assert_eq!(initial("budget.quire"), "budget.quire");
         assert_eq!(initial("notes.md"), "notes.md");
+    }
+
+    #[test]
+    fn menu_labels_render_underscores_literally() {
+        assert_eq!(esc("per_day"), "per__day");
+        assert_eq!(esc("my_budget.quire"), "my__budget.quire");
+        assert_eq!(esc("rent_actual"), "rent__actual");
+        // no underscores: the label passes through
+        assert_eq!(esc("Groceries"), "Groceries");
     }
 }

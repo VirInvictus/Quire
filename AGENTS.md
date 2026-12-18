@@ -9,8 +9,16 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.5.14)
+## Where this stands (updated 2026-12-18, v1.6.0)
 
+v1.6.0 closes the CLI/GUI parity batch: quire-cli reads the offline
+ECB cache, JSON failed lines carry `"error":true`, the CLI gains
+--version and `--` handling with honest stdin errors, and the meson
+install and release tarball ship quire-cli beside quire. On the GUI
+side, open/recent/save-as failures report on the title bar, menu
+labels escape GTK mnemonics, Ctrl+C copies answer values without
+alignment padding, and index_sheet indexes function definitions
+while excluding the total/answer keywords.
 v1.5.14 hardens the document lifecycle and desktop integration: the
 currency cache validates fetched XML and writes atomically,
 settings::install precedes every settings::get (startup no longer

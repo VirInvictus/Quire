@@ -2,6 +2,22 @@
 
 Newest first.
 
+## v1.6.0 (2026-12-18)
+
+- Added (#40): `quire-cli` reads the same offline ECB cache the GUI
+  keeps (currency sheets answer without the app), JSON failed lines
+  carry `"error":true` so scripts never string-match error text, and
+  the CLI gains `--version`, `--` end-of-options handling, a trailing
+  newline on `--help`, and real stdin I/O error messages.
+- Added (#42): the Meson install and the GitHub release tarball ship
+  `quire-cli` beside `quire`, verified in the release job.
+- Improved (#41): failed open, recent-open, drag-and-drop, and Save
+  As operations report the error on the title bar instead of failing
+  silently; Outline and Recent menu labels render underscores
+  literally; `Ctrl+C` copies answer values without the region
+  alignment's padding spaces; and the Outline indexes function
+  definitions (never `total`/`answer`, which bind nothing).
+
 ## v1.5.14 (2026-12-18)
 
 - Fixed (#31): the currency cache no longer reads GSettings before

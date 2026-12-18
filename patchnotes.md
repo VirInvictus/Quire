@@ -2,10 +2,29 @@
 
 Newest first.
 
-## Unreleased
+## v1.5.10 (2026-12-18)
 
+- Security (#21): the ECB HTTP client moved to Rustls 0.23 and its
+  TLS dependencies resolved to patched versions (landed on main
+  after v1.5.9; released with this tag).
+- Fixed (#34): a large finite number no longer displays as "inf"
+  when the answer-decimals setting is active, and the Hex and Bin
+  formats fall back to the standard rendering at and above 2^53
+  instead of silently clamping to 0x7fffffffffffffff.
+- Fixed (#39): the line-reference script suite now exercises a
+  genuine backward reference and a genuine two-hop chain, the script
+  runner pins expectations on mixed prose lines and reports exact
+  source line numbers for repeated lines, and the adversarial corpus
+  covers Phase 6-9 hostile inputs.
+- Removed (#37): the probe11 debugging example, which hardcoded a
+  developer home-directory path; quire-cli supersedes it.
+- Documentation (#43): spec.md, README.md, and AGENTS.md reconciled
+  with shipped behavior - unit addition keeps the right-hand unit,
+  datetimes render the zone abbreviation, the dated-snapshot
+  contract matches the code, and the reference shelf cites only
+  clones still on disk.
 - Documentation: put open roadmap decisions first and reconcile the
-  Soulver parity register with shipped behavior.
+  Soulver parity register with shipped behavior (#44).
 
 ## v1.5.9 (2026-12-02)
 

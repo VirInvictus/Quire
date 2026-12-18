@@ -28,6 +28,11 @@ pub enum LineFormat {
     Bin,
 }
 
+/// The first integer an f64 cannot always hold exactly: 2^53. At it
+/// and above, `fract() == 0.0` no longer certifies integer-ness
+/// (values skip), so hex and bin fall back to the standard rendering.
+const EXACT_F64_INTEGER_MAX: f64 = 9_007_199_254_740_992.0;
+
 impl LineFormat {
     pub fn next(self) -> Self {
         match self {
@@ -78,12 +83,18 @@ pub fn compute_with_formats(
                             None => quire_eval::format_number(v),
                         },
                         Some(LineFormat::Fixed2) => format!("{v:.2}"),
-                        // hex and bin are integer shapes; anything
-                        // else stays on the previous format
-                        Some(LineFormat::Hex) if v >= 0.0 && v.fract() == 0.0 => {
+                        // hex and bin are integer shapes within the
+                        // exact f64 integer range; anything else
+                        // (negative, fractional, or too large to cast
+                        // faithfully) stays on the previous format
+                        Some(LineFormat::Hex)
+                            if v >= 0.0 && v.fract() == 0.0 && v < EXACT_F64_INTEGER_MAX =>
+                        {
                             format!("{:#x}", v as i64)
                         }
-                        Some(LineFormat::Bin) if v >= 0.0 && v.fract() == 0.0 => {
+                        Some(LineFormat::Bin)
+                            if v >= 0.0 && v.fract() == 0.0 && v < EXACT_F64_INTEGER_MAX =>
+                        {
                             format!("{:#b}", v as i64)
                         }
                         _ => quire_eval::format_number(v),
@@ -280,5 +291,22 @@ mod tests {
         assert_eq!(LineFormat::Hex.next(), LineFormat::Bin);
         assert_eq!(LineFormat::Bin.next(), LineFormat::Standard);
         assert_eq!(LineFormat::Standard.previous(), LineFormat::Bin);
+    }
+
+    #[test]
+    fn hex_bin_fall_back_past_exact_integer_range() {
+        // 1e20 used to saturate the `v as i64` cast to i64::MAX and
+        // read 0x7fffffffffffffff; it falls back to standard now
+        let sheet = "big = 10^20\nlast = 9007199254740991\n";
+        let mut formats = HashMap::new();
+        formats.insert(1, LineFormat::Hex);
+        formats.insert(2, LineFormat::Bin);
+        let cells = compute_with_formats(sheet, &formats, None);
+        assert_eq!(cells[&1].text, "100,000,000,000,000,000,000");
+        // 2^53 - 1 is the last exactly-hexable count
+        assert_eq!(
+            cells[&2].text,
+            "0b11111111111111111111111111111111111111111111111111111"
+        );
     }
 }

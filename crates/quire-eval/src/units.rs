@@ -216,7 +216,7 @@ impl Bridge {
 
 /// The displayed form of a unit value, which is also its parseable
 /// source (`5.3 kg` reads back as `5.3 kg`). Datetimes render
-/// human-readable instead: `2026-10-28 00:00 +02:00`. A bare rate (a
+/// human-readable instead: `2026-12-09 00:00 EST`. A bare rate (a
 /// value per period, the recurrence phrases' shape) reads
 /// `1200 /month` rather than the engine's `1200 month⁻¹`; the slash
 /// form is what the sheet wrote, and numbat parses it back the same.

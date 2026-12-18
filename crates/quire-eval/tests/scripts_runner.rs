@@ -2,8 +2,10 @@
 //! carrying its own expectations, kalker's integration pattern.
 //!
 //! - `//= N` trailing a line pins that line's answer (golden sheets).
-//! - `# expect: N` after an expression line asserts its result.
-//! - `# err: text` after an expression line asserts it failed with
+//! - `# expect: N` after an answerable line (an expression, a
+//!   reference, or a mixed prose line that evaluates) asserts its
+//!   result.
+//! - `# err: text` after an answerable line asserts it failed with
 //!   that substring in the message.
 //!
 //! Expectation lines are stripped before evaluation; everything else
@@ -61,15 +63,18 @@ fn run_script(path: &Path) {
     let mut wants: Vec<Option<Want>> = Vec::new();
     let mut last_expr: Option<usize> = None;
 
-    for line in raw.lines() {
+    for (raw_no, line) in raw.lines().enumerate() {
+        // 1-based source line, carried from the enumerate so repeated
+        // lines report their own position, not the first match
+        let no = raw_no + 1;
         let trimmed = line.trim_start();
         if let Some(rest) = trimmed.strip_prefix("# expect:") {
-            let i = attach(&mut last_expr, &name, raw_line_no(&raw, line));
+            let i = attach(&mut last_expr, &name, no);
             wants[i] = Some(Want::Value(rest.trim().to_string()));
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("# err:") {
-            let i = attach(&mut last_expr, &name, raw_line_no(&raw, line));
+            let i = attach(&mut last_expr, &name, no);
             wants[i] = Some(Want::Err(rest.trim().to_string()));
             continue;
         }
@@ -86,15 +91,19 @@ fn run_script(path: &Path) {
         let idx = cleaned.len();
         cleaned.push(body.to_string());
         let kind = parse_sheet(body).first().map(|l| l.kind);
-        let is_expr = matches!(kind, Some(LineKind::Expression) | Some(LineKind::Reference));
-        if is_expr {
+        // any non-blank, non-heading line can answer: mixed Text
+        // lines ride the engine too, so expectations may pin them
+        let answerable = !body.trim().is_empty() && kind != Some(LineKind::Heading);
+        if answerable {
             last_expr = Some(idx);
         }
         if let Some(v) = inline {
             assert!(
-                is_expr,
-                "{name}: `//=` on a non-expression line ({}): {body:?}",
-                raw_line_no(&raw, line)
+                matches!(
+                    kind,
+                    Some(LineKind::Expression) | Some(LineKind::Reference) | Some(LineKind::Text)
+                ),
+                "{name}: `//=` on a line that never answers ({no}): {body:?}"
             );
             wants.push(Some(Want::Value(v)));
         } else {
@@ -163,14 +172,10 @@ fn run_script(path: &Path) {
     }
 }
 
-/// Index of the most recent expression line; `# expect:` / `# err:`
+/// Index of the most recent answerable line; `# expect:` / `# err:`
 /// always attach to one, and one must exist above.
 fn attach(last_expr: &mut Option<usize>, name: &str, line_no: usize) -> usize {
     last_expr.unwrap_or_else(|| {
-        panic!("{name}: expectation on line {line_no} has no expression line above it")
+        panic!("{name}: expectation on line {line_no} has no answerable line above it")
     })
-}
-
-fn raw_line_no(raw: &str, line: &str) -> usize {
-    raw.lines().position(|l| l == line).unwrap_or(0) + 1
 }

@@ -1,11 +1,18 @@
 //! Adversarial corpus: the engine evaluates anything without
 //! panicking. Every expression line yields an outcome; every other
-//! line yields none. Errors are values, never crashes.
+//! line yields none. Errors are values, never crashes. Two
+//! expression-shaped lines legitimately answer nothing: a function
+//! definition registers and stays silent, and a line carrying a `&N`
+//! reference may stay blank when its target never answers (spec.md
+//! "Line references").
 
-use quire_eval::{LineKind, evaluate_sheet};
+use quire_eval::{LineKind, Stmt, Tok, evaluate_sheet, parse_strict, tokenize, use_test_rates};
 
 #[test]
 fn nasty_sheets_never_panic() {
+    // currency corpus lines convert against the engine's test rates,
+    // so conversion failures stay offline and deterministic
+    use_test_rates();
     let mut cases: Vec<String> = [
         "",
         "\n\n\n",
@@ -40,6 +47,39 @@ fn nasty_sheets_never_panic() {
         "\u{1F680} * 3",
         "\u{200F}total\u{200F}",
         "x = 2^(2^(2^(2^(2^2))))",
+        // Phase 7 line references: invalid targets, overflow, cycles
+        "&0",
+        "&99999999999999",
+        "&1 + &1",
+        "1 + &0",
+        // Phase 8 tags and dated snapshots in hostile shapes
+        "@",
+        "100 @",
+        "@2026-99-99",
+        "x = 1 @2026-13-45",
+        "@2026-02-30",
+        // Phase 7 function definitions at the grammar edges
+        "f(-1, -1) = 0",
+        "f(,) = 0",
+        "f(x x) = 0",
+        "f(1.5) = 0",
+        "fi(x, x) = x",
+        // the -> arrow owns its two bytes (the v1.5.5 panic case) and
+        // conversions fail cleanly on unknown units
+        "->",
+        "-> ->",
+        "->€",
+        "5->",
+        "5 -> EUR",
+        "5 -> Nope",
+        // units and unicode through the bridge
+        "5 kg + µg",
+        "2 °C + 3 °C",
+        // paste-hostile numerics: grouping, hex-shaped fragments
+        "1,000",
+        "0x",
+        "0b2",
+        "1_000",
     ]
     .into_iter()
     .map(String::from)
@@ -56,9 +96,10 @@ fn nasty_sheets_never_panic() {
 
     for (i, sheet) in cases.iter().enumerate() {
         for line in evaluate_sheet(sheet) {
+            let raw = sheet.lines().nth(line.number - 1).unwrap_or("");
             if line.kind == LineKind::Expression {
                 assert!(
-                    line.outcome.is_some(),
+                    line.outcome.is_some() || answers_nothing(raw),
                     "case {i}: expression line {} produced no outcome",
                     line.number
                 );
@@ -71,4 +112,22 @@ fn nasty_sheets_never_panic() {
             }
         }
     }
+}
+
+/// True for the expression-shaped lines that register intent instead
+/// of asking the sheet a question: function definitions, and lines
+/// whose `&N` target never answers. Detected through the engine's
+/// own tokens, so a prose line that merely mentions `&` stays
+/// answerable.
+fn answers_nothing(raw: &str) -> bool {
+    let toks = match tokenize(raw) {
+        Ok(toks) => toks,
+        // a line the tokenizer refuses always reports an error
+        // outcome, never a silent registration
+        Err(_) => return false,
+    };
+    toks.iter().any(|t| matches!(t.tok, Tok::LineRef(_)))
+        || parse_strict(&toks)
+            .ok()
+            .is_some_and(|stmt| matches!(stmt, Stmt::FnDef(..)))
 }

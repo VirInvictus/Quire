@@ -111,7 +111,8 @@ sections).
   and no percent. Everything else keeps today's behavior, including
   its errors.
 - **Quantities.** A unit line's result is a quantity: a number and a
-  dimension (`5 kg + 300 g` is `5.3 kg`). Quantity results bind like
+  dimension (`5 kg + 300 g` is `5300 g`; the unit engine keeps the
+  right-hand unit). Quantity results bind like
   any result: toward `answer`, toward totals, visible to lines below,
   and usable in later unit lines by name. Bare references to a
   quantity show the quantity. Quire's scalar variables seed the unit
@@ -146,9 +147,10 @@ Date words are sheet vocabulary, case-insensitive:
   adds; `<amount> <time-unit> ago` subtracts: `3 weeks from today`,
   `90 minutes from now`, `6 months ago`. Any time unit the engine
   knows works.
-- **Results.** A datetime renders as `YYYY-MM-DD HH:MM UTC-offset`.
-  Datetime arithmetic composes with everything else: `tomorrow -
-  today` answers a duration; tagging and totals work as anywhere.
+- **Results.** A datetime renders as `YYYY-MM-DD HH:MM ZONE`, the
+  timezone abbreviation (`2026-12-09 00:00 EST`). Datetime arithmetic
+  composes with everything else: `tomorrow - today` answers a
+  duration; tagging and totals work as anywhere.
 - **Engine scope.** Datetimes are unit-engine values: scalar
   arithmetic on them routes to the bridge like quantities.
 
@@ -275,7 +277,10 @@ prose; everything else composes.
   line references never enter a mixed skeleton: their structured
   meaning must not be misread as arithmetic.
 - **Results.** A mixed line's value joins `answer`, totals, and
-  tags like any expression result.
+  tags like any expression result. Which tags those are follows the
+  line's kind, not its looks: a digit-led mixed line is an
+  Expression line and carries tags; a word-led one is Text, and a
+  Text line with `@` stays prose (see Tags).
 - **Through the engine.** When the stripped skeleton carries a
   unit, the skeleton evaluates through the unit engine: `the stock
   solution measures 2 mol/L` answers `2 molar`, and `the sample
@@ -328,23 +333,26 @@ followed by an identifier, each preceded by whitespace (`lunch =
   tags are an additional view, not a partition.
 - **Scope.** Tags attach to Expression lines only (a Text line with
   `@` stays prose). `@` followed by anything that is not an
-  identifier is an error, as today; the dated-snapshot form of
-  Phase 9 will claim `@` followed by a date.
+  identifier is an error, as today; the dated-snapshot form (Dated
+  snapshots, below) claims `@` followed by a date.
 - **Errors.** A `total @tag` with no tagged results sums to zero,
   like an empty section.
 
 ## Dated snapshots (Phase 9)
 
-An assignment may carry a date stamp documenting when its value was
-true: `AAPL = 190 @2026-10-06` (glued) or `AAPL = 190 @ 2026-10-06`
-(single space after the `@`). The date is sheet documentation: it
-changes nothing about evaluation, and the value binds exactly as an
-undated assignment. A stamp may combine with trailing tags
-(`aapl = 10 * 190 @ 2026-10-06 @stocks`). The date shape is
-`YYYY-MM-DD` (one- or two-digit month and day accepted); `@`
-followed by anything else that is not an identifier tag remains an
-error. A `@` mid-expression is still an error, and stamps appear
-only at a line's end, like tags.
+An expression or assignment line may carry a date stamp
+documenting when its value was true: `AAPL = 190 @2026-10-06`
+(glued) or `AAPL = 190 @ 2026-10-06` (single space after the `@`).
+The stamp is sheet documentation: it changes nothing about
+evaluation (a bare `100 @ 2026-10-06` still answers 100), and the
+value binds exactly as an unstamped line. A stamp may combine with
+trailing tags (`aapl = 10 * 190 @ 2026-10-06 @stocks`). The date
+shape is three digit groups joined by `-` (a one- to four-digit
+year, one- or two-digit month and day); the shape is checked, not
+the calendar, and the stamp path is reached only when a line
+carries one. `@` followed by anything else that is not an
+identifier tag remains an error. A `@` mid-expression is still an
+error, and stamps appear only at a line's end, like tags.
 
 ## Functions (Phase 7/8)
 
@@ -459,7 +467,9 @@ line's answer can cycle alternative
 formats with Alt+Up/Down - standard, fixed two decimals, hex, bin -
 a per-line view choice that never changes the sheet (unit values
 keep the engine's notation; hex and bin apply to non-negative
-integers). The choice rides the line number and shifts when the
+integers within the exact f64 integer range - at 2^53 and above the
+low digits would be fabricated, so they fall back to the standard
+rendering). The choice rides the line number and shifts when the
 sheet's structure shifts.
 
 Within each heading region, scalar answers share a decimal-point
@@ -516,14 +526,16 @@ answers column is the value column; the comments are the notes.
   fetch.
 - **Editing surface.** GtkSourceView. Markdown highlighting for
   structure; math lines are ordinary text the engine re-reads.
-- **Live evaluation.** The whole sheet re-evaluates on every buffer
-  change, debounced. Sheets are small and evaluation is O(n); no
-  incremental machinery in v1.
+- **Live evaluation.** The whole sheet re-evaluates in bursts
+  coalesced on the GTK frame clock, and evaluation itself is a
+  multi-pass fixed-point (at most 8 passes) so forward `&N`
+  references settle. Sheets are small; no incremental machinery in
+  v1.
 - **Documents.** Plain UTF-8, no sidecar metadata. The app registers
   the `.quire` extension but opens and saves any text file.
 - **Fonts.** Bundled (OFL-licensed) for the numeric surface, with
-  generic fallbacks. Nothing may assume an installed font. Exact faces
-  are the Phase 3 typography decision.
+  generic fallbacks. Nothing may assume an installed font. The
+  numeric face is JetBrains Mono.
 - **Currency, units, dates.** The numbat embed powers units and
   dates; currency converts against ECB daily snapshots (offline-first).
   These are IN, not out: the original "out of v1" note is
@@ -537,10 +549,11 @@ answers column is the value column; the comments are the notes.
 - File-driven script tests: every `.quire` file under
   `crates/quire-eval/tests/scripts/` (subfolders included) is a
   sheet carrying its own expectations. `//= N` trailing a line pins
-  that line's answer; `# expect: N` after an expression line asserts
-  its result; `# err: text` asserts a failure whose message contains
-  `text`. One runner walks the tree; dropping in a new `.quire` file
-  is enough. Each feature's corpus carries this spec's examples for
+  that line's answer; `# expect: N` after an answerable line (an
+  expression, a reference, or a mixed prose line that evaluates)
+  asserts its result; `# err: text` asserts a failure whose message
+  contains `text`. One runner walks the tree; dropping in a new
+  `.quire` file is enough. Each feature's corpus carries this spec's examples for
   that feature (units, recurrence, reverse percents, and so on);
   the ambiguities subfolder pins the implicit-multiplication edge
   cases.

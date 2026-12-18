@@ -16,12 +16,23 @@ pub fn format_number_with(x: f64, max_decimals: u32) -> String {
     if !x.is_finite() {
         return format_number(x);
     }
-    let scale = 10f64.powi(max_decimals.min(12) as i32);
-    let rounded = (x * scale).round() / scale;
+    // one clamp, used for both the scale and the padding: a setting
+    // above 12 would pad the display with places the scale never kept
+    let decimals = max_decimals.min(12);
+    let scale = 10f64.powi(decimals as i32);
+    // every f64 at or above 2^53 is an exact integer with no
+    // fractional part to round away, and anything large enough to
+    // overflow `x * scale` sits far above that line: 1e307 * 100 is
+    // inf, and an inf rounded value printed "inf" as the answer
+    let rounded = if x.abs() >= (1u64 << 53) as f64 {
+        x
+    } else {
+        (x * scale).round() / scale
+    };
     if x != 0.0 && rounded == 0.0 {
         return format_number(x);
     }
-    let body = format!("{:.*}", max_decimals as usize, rounded.abs());
+    let body = format!("{:.*}", decimals as usize, rounded.abs());
     let (int_part, frac_part) = match body.split_once('.') {
         Some((int_part, frac_part)) => (int_part, Some(frac_part)),
         None => (body.as_str(), None),
@@ -98,7 +109,7 @@ fn group(int_part: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_number as f, format_number_with as fw};
+    use super::{format_number as f, format_number_with as fw, group};
 
     #[test]
     fn formats_whole_and_grouped() {
@@ -158,5 +169,27 @@ mod tests {
         // the lossy guard: a setting that would zero the value out
         // keeps the full rendering
         assert_eq!(fw(1.0 / 3.0, 0), "0.333333333333");
+    }
+
+    #[test]
+    fn large_finite_values_never_read_inf() {
+        // the rounding multiply used to overflow here: 1e307 * 100 is
+        // inf, and the answer cell read "inf" for a finite value. The
+        // value past 2^53 is an exact integer: the rendering is the
+        // f64's own digits (1e307 stores 999..848, not a clean 10^307)
+        // plus the padded decimals
+        let raw = format!("{:.2}", 1e307_f64);
+        let (int_part, frac) = raw.split_once('.').expect("two-decimal body");
+        assert_eq!(fw(1e307, 2), format!("{}.{frac}", group(int_part)));
+        assert_eq!(fw(-1e307, 2), format!("-{}.{frac}", group(int_part)));
+        // a cleanly representable exact integer renders as itself
+        assert_eq!(fw(18014398509481984.0, 2), "18,014,398,509,481,984.00");
+    }
+
+    #[test]
+    fn decimal_clamp_is_consistent() {
+        // the scale clamped to 12 places but the padding followed the
+        // raw setting; both follow one clamp now
+        assert_eq!(fw(1.5, 100), "1.500000000000");
     }
 }

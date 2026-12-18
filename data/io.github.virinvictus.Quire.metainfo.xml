@@ -64,6 +64,14 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.7.0" date="2026-12-18">
+      <description>
+        <p>The editor traces the reference graph around the caret: a
+        line carrying &amp;N tokens bands each target line, and a caret
+        on a referenced line tints the tokens pointing at it - both
+        directions, in the palette accent, presentation only.</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-18">
       <description>
         <p>Command-line and editor polish: quire-cli reads the offline

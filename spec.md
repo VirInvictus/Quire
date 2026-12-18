@@ -390,14 +390,17 @@ line-model sheet, where every line evaluates on its own.
   order the definitions were written in. Literal-pattern clauses
   compile to one guarded definition that reproduces the scalar
   path's clause selection for the call - `fact(0) = 1` beside
-  `fact(n) = n * fact(n - 1)` answers on a unit line; clauses after
-  the first general clause are unreachable there and drop; and a
-  literal-clause function with no general clause to fall through to
-  stays scalar-only, refusing the unit line with a clear message
-  instead of the engine's raw parse error. One unit-line call
-  seeds one signature, so a fn whose clauses answer on several
-  arities, or whose definitions are mutually recursive, stays
-  scalar-only the same way. A function named after a
+  `fact(n) = n * fact(n - 1)` answers on a unit line; literal clauses
+  test before the general one whatever their position and the latest
+  general clause is the guard's else; and a literal-clause function
+  with no general clause to fall through to stays scalar-only,
+  refusing the unit line with a clear message instead of the
+  engine's raw parse error. One unit-line call seeds one signature,
+  so a fn whose clauses answer on several arities, whose definitions
+  are mutually recursive, or whose body calls itself more than once
+  (branching recursion: the unit engine has no step or depth cap,
+  and the scalar budget cannot see bridge work) stays scalar-only
+  the same way. A function named after a
   unit-engine builtin (say `double`, which numbat claims as a
   constant) fails on the unit path with a clash error - only for
   lines that call it.
@@ -460,7 +463,10 @@ line-model sheet, where every line evaluates on its own.
   ordinary expression line: its result joins the sum like any other.
 - **Errors.** Division by zero, unknown names, malformed expressions.
   Infinity and NaN fail their line as out of range, including results
-  from unit-engine functions and overflowing totals. A failed result
+  from unit-engine functions and overflowing totals. A scalar line
+  that exhausts its per-line step budget fails as `computation budget
+  exceeded` - the runaway-computation stop; the cap sits orders of
+  magnitude above any legitimate sheet. A failed result
   leaves bindings, `answer`, and both plain and tagged subtotals intact.
 
 ### Results

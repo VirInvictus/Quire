@@ -77,6 +77,43 @@ fn parse_inner(tokens: &[Token], implicit: bool) -> Result<Stmt, QuireError> {
     // `name(params) = body`: scan ahead for the parameter list's
     // closing paren followed by the single `=`. A call statement
     // (`double(21)`) has no `=` and falls through to the expression.
+    // `total(x) = x` and `answer(x) = x`: the keywords cannot bind,
+    // and the def shape must say so instead of an expression-parse
+    // error (spec.md "Functions": names may not be `total` or
+    // `answer`). A keyword without the def shape keeps today's
+    // expression handling.
+    if let (Tok::Total | Tok::Answer, Some(Tok::LParen)) =
+        (&tokens[0].tok, tokens.get(1).map(|t| &t.tok))
+    {
+        let keyword: &'static str = if matches!(tokens[0].tok, Tok::Total) {
+            "total"
+        } else {
+            "answer"
+        };
+        let mut depth = 0usize;
+        let mut close = None;
+        for (i, t) in tokens.iter().enumerate().skip(1) {
+            match t.tok {
+                Tok::LParen => depth += 1,
+                Tok::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(close) = close
+            && tokens.get(close + 1).map(|t| &t.tok) == Some(&Tok::Equals)
+        {
+            return Err(QuireError::new(
+                tokens[0].span,
+                ErrKind::AssignToKeyword(keyword),
+            ));
+        }
+    }
     if let (Tok::Ident(name), Some(Tok::LParen)) = (&tokens[0].tok, tokens.get(1).map(|t| &t.tok)) {
         let mut depth = 0usize;
         let mut close = None;
@@ -130,14 +167,12 @@ fn parse_inner(tokens: &[Token], implicit: bool) -> Result<Stmt, QuireError> {
                         want_param = true;
                         idx += 1;
                     }
-                    // a negative literal pattern (`f(-1) = 0`)
+                    // a negative literal pattern (`f(-1) = 0`):
+                    // repeated literal patterns are distinct slots
+                    // (`f(0, 0) = 1`), only bindable names duplicate
                     Tok::Minus if want_param => {
                         if let Some(Tok::Num(v)) = tokens.get(idx + 1).map(|n| &n.tok) {
-                            let text = format!("-{v}");
-                            if params.contains(&text) {
-                                return Err(QuireError::new(t.span, ErrKind::DuplicateParam(text)));
-                            }
-                            params.push(text);
+                            params.push(format!("-{v}"));
                             want_param = false;
                             idx += 2;
                         } else {
@@ -157,11 +192,7 @@ fn parse_inner(tokens: &[Token], implicit: bool) -> Result<Stmt, QuireError> {
                     }
                     // numeric literals are pattern params: `fact(0) = 1`
                     Tok::Num(v) if want_param => {
-                        let text = format!("{v}");
-                        if params.contains(&text) {
-                            return Err(QuireError::new(t.span, ErrKind::DuplicateParam(text)));
-                        }
-                        params.push(text);
+                        params.push(format!("{v}"));
                         want_param = false;
                         idx += 1;
                     }
@@ -603,6 +634,35 @@ mod tests {
         assert!(matches!(
             parse(&toks),
             Ok(Stmt::FnDef(_, params, _, _)) if params.is_empty()
+        ));
+        // repeated literal patterns are distinct slots; repeated
+        // bindable names still fail
+        let toks = tokenize("f(0, 0) = 1").expect("tokenizes");
+        assert!(matches!(
+            parse(&toks),
+            Ok(Stmt::FnDef(_, params, _, _)) if params == vec!["0".to_string(), "0".to_string()]
+        ));
+        let toks = tokenize("f(-1, -1) = 0").expect("tokenizes");
+        assert!(matches!(
+            parse(&toks),
+            Ok(Stmt::FnDef(_, params, _, _)) if params == vec!["-1".to_string(), "-1".to_string()]
+        ));
+        let toks = tokenize("f(a, a) = 1").expect("tokenizes");
+        assert!(matches!(
+            parse(&toks),
+            Err(e) if matches!(e.kind, ErrKind::DuplicateParam(_))
+        ));
+        // keyword-named definitions report the keyword, not an
+        // expression-parse error
+        let toks = tokenize("total(x) = x").expect("tokenizes");
+        assert!(matches!(
+            parse(&toks),
+            Err(e) if e.kind.to_string().contains("cannot assign to `total`")
+        ));
+        let toks = tokenize("answer(x) = x").expect("tokenizes");
+        assert!(matches!(
+            parse(&toks),
+            Err(e) if e.kind.to_string().contains("cannot assign to `answer`")
         ));
     }
 

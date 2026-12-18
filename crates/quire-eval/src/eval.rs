@@ -264,6 +264,15 @@ pub fn explain_sheet_line(text: &str, line_no: usize) -> Option<Vec<String>> {
 /// seeded, so none ever answers).
 const MAX_EVAL_PASSES: usize = 8;
 
+/// The per-line step budget (spec.md "Evaluation semantics"): every
+/// expression node evaluation costs one step and sibling calls share
+/// the budget through the call frames, so exponentially branching
+/// recursion stops in a fraction of a second. The ceiling sits two
+/// orders of magnitude above the hostile corpus's worst legitimate
+/// line (a 5000-deep unary chain) and far above every shipped
+/// sheet's consumption.
+const MAX_EVAL_STEPS: u64 = 500_000;
+
 /// How a sheet's evaluation went: the line count, the fixed-point
 /// loop's pass count, and whether the cap was exhausted (answers
 /// still changing through every allowed pass). The debug surface for
@@ -391,6 +400,13 @@ fn run_pass(
     let mut out = Vec::new();
     for line in lines {
         ctx.line = line.number;
+        // one budget per line: a runaway line fails alone, and the
+        // next line starts fresh (spec.md containment). Depth resets
+        // with it - a failing line that unwound through `?` skips its
+        // own decrements, and the residual count would otherwise
+        // starve innocent lines' call depth.
+        ctx.steps = 0;
+        ctx.depth = 0;
         let outcome = match line.kind {
             LineKind::Expression => eval_line(&line.raw, &mut ctx, bridge),
             LineKind::Text => mixed_line(&line.raw, &[], &mut ctx, bridge),
@@ -1404,6 +1420,25 @@ fn collect_calls(expr: &Expr, out: &mut Vec<(String, usize)>) {
     }
 }
 
+/// How many times a body calls the function being compiled: more
+/// than one self-call per body means branching recursion, whose call
+/// count grows exponentially. Callee heads are `Call` nodes; wrappers
+/// and arguments recurse.
+fn count_self_calls(expr: &Expr, name: &str) -> usize {
+    match expr {
+        Expr::Call(callee, args, _) => {
+            let own = usize::from(callee == name);
+            own + args
+                .iter()
+                .map(|a| count_self_calls(a, name))
+                .sum::<usize>()
+        }
+        Expr::Neg(_, inner) | Expr::Pct(_, inner) => count_self_calls(inner, name),
+        Expr::Bin(_, l, r, _) => count_self_calls(l, name) + count_self_calls(r, name),
+        _ => 0,
+    }
+}
+
 /// A literal clause's variable slots bind the call's arguments
 /// positionally; inside the guarded fn those arguments carry the
 /// general clause's parameter names, so the clause's own variable
@@ -1548,20 +1583,19 @@ enum FnSource {
 /// Compile a function's clauses to numbat `fn` definitions, faithful
 /// to the scalar selector's walk for the line's call: the demand
 /// arity filters the clauses first (other arities are unreachable
-/// for this call), clauses run in definition order with first match
-/// winning, so the first general clause shadows everything after it.
-/// Clauses translate one by one (spec.md "Functions": definitions
-/// whose BODIES use `total`, `answer`, or percent stay scalar-only),
-/// so a clause the unit path cannot express drops out alone and the
-/// rest still seed. General-only clauses emit the shadowing clause.
+/// for this call), literal-pattern clauses test before variable-only
+/// ones, and within each partition the nearest definition wins. So
+/// the guard chain runs the literal clauses LATEST first and the
+/// last general clause is the final `else`. Clauses translate one by
+/// one (spec.md "Functions": definitions whose BODIES use `total`,
+/// `answer`, or percent stay scalar-only), so a clause the unit path
+/// cannot express drops out alone and the rest still seed.
 /// Literal-pattern clauses (`fact(0) = 1` beside
-/// `fact(n) = n * fact(n - 1)`) compile to ONE guarded `fn` - the
-/// guard chain tests each clause's literal slots in definition order
-/// and the shadowing general clause is the final `else` - and refuse
-/// the unit path cleanly when that guard cannot reproduce the scalar
-/// dispatch: a reachable literal clause whose body cannot translate,
-/// or no general clause to fall through to (the scalar path's
-/// no-matching-clause outcome has no guard form).
+/// `fact(n) = n * fact(n - 1)`) compile to ONE guarded `fn`, and the
+/// compile refuses the unit path cleanly when that guard cannot
+/// reproduce the scalar dispatch: a reachable literal clause whose
+/// body cannot translate, or no general clause to fall through to
+/// (the scalar path's no-matching-clause outcome has no guard form).
 fn compile_fn_clauses(
     name: &str,
     clauses: &[(Vec<String>, Expr)],
@@ -1576,20 +1610,21 @@ fn compile_fn_clauses(
     let mut dropped_literal = false;
     let mut gparams: Option<&Vec<String>> = None;
     let mut gsource: Option<String> = None;
-    let mut saw_general = false;
     for (params, body) in &clauses {
         if params.iter().all(|s| !is_literal(s)) {
-            saw_general = true;
+            // nearest definition wins: the LAST general clause shadows
+            // earlier ones, exactly as the selector searches the
+            // general partition latest-first
             gparams = Some(params);
             gsource = numbat_source(body);
-            break;
+            continue;
         }
         match numbat_source(body) {
             Some(_) => lits.push((params, body)),
             None => dropped_literal = true,
         }
     }
-    if !saw_general {
+    if gparams.is_none() {
         // no general clause in the reachable set: the scalar path's
         // no-matching-clause outcome has no guard form. A fn with no
         // literal clauses either has nothing to seed; a literal-clause
@@ -1619,18 +1654,27 @@ fn compile_fn_clauses(
             "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
         ));
     }
+    // branching self-recursion explodes exponentially on the unit
+    // path: numbat's VM has no step or depth cap, and the scalar
+    // budget cannot see bridge work, so a body calling itself more
+    // than once stays scalar-only (linear self-recursion compiles)
+    for (_, body) in clauses {
+        if count_self_calls(body, name) > 1 {
+            return FnSource::ScalarOnly(format!(
+                "function {name} has branching recursion and stays scalar-only on the unit path"
+            ));
+        }
+    }
     let gsource = gsource.expect("checked above");
-    // the guard chain: one nest per reachable literal clause, in
-    // definition order, comparing that clause's literal slots against
-    // the general clause's parameter names; `x == 0` for a scalar,
-    // and a quantity argument that cannot compare simply fails the
-    // call with the engine's own type error (numbat typechecks the
-    // guard). Built right to left: within one clause the conditions
-    // nest so EVERY slot must match (AND, like the scalar path's
-    // clause matching) and any failure continues the outer chain,
-    // which only the exhausted chain replaces with the general body.
+    // the guard chain: one nest per reachable literal clause, built
+    // FORWARD so the LAST-defined literal ends up outermost - tested
+    // first, matching the selector's latest-first walk over the
+    // literal partition. Each clause's conditions nest so EVERY slot
+    // must match (AND, like the scalar path's clause matching) and
+    // any failure continues the outer chain, which only the exhausted
+    // chain replaces with the general body.
     let mut acc = format!("({gsource})");
-    for (params, body) in lits.iter().rev() {
+    for (params, body) in lits.iter() {
         // the clause's variable slots bind positionally inside the
         // guarded fn: rename them to the general clause's parameter
         // names before compiling the branch
@@ -1828,6 +1872,12 @@ fn sum_by_bridge(items: &[Num], bridge: &mut Option<Bridge>) -> Result<Num, Fail
 }
 
 fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num, Fail> {
+    // the step budget: one step per expression node, checked before
+    // the work (spec.md "Evaluation semantics")
+    ctx.steps += 1;
+    if ctx.steps > MAX_EVAL_STEPS {
+        return Err(Fail::Err(QuireError::new((0, 0), ErrKind::BudgetExceeded)));
+    }
     let num = match e {
         Expr::Num(n) => Num::S(*n),
         Expr::Call(name, args, span) => {
@@ -1847,25 +1897,46 @@ fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num
                 .iter()
                 .map(|a| eval_expr(a, ctx, bridge))
                 .collect::<Result<_, _>>()?;
-            // clause selection: literal-param clauses (the param string
-            // parses as a number and the arg matches it) before
-            // variable-param clauses, in definition order
-            let mut result = None;
-            for (params, body) in &clauses {
-                if params.len() != args.len() {
+            // clause selection (spec.md "Functions"): literal-param
+            // clauses before variable-only clauses, nearest definition
+            // first - a later clause shadows an earlier one of its
+            // kind, so a renamed redefinition wins below
+            let arg_matches = |params: &[String]| {
+                params
+                    .iter()
+                    .zip(&arg_values)
+                    .all(|(p, v)| match p.parse::<f64>() {
+                        Ok(literal) => matches!(v, Num::S(x) if *x == literal),
+                        Err(_) => true,
+                    })
+            };
+            let mut chosen: Option<(&Vec<String>, &Expr)> = None;
+            // the literal partition: any clause carrying a literal
+            // pattern, latest first
+            for (params, body) in clauses.iter().rev() {
+                if params.len() != args.len()
+                    || !params.iter().any(|p| p.parse::<f64>().is_ok())
+                    || !arg_matches(params)
+                {
                     continue;
                 }
-                let literal_match =
-                    params
-                        .iter()
-                        .zip(&arg_values)
-                        .all(|(p, v)| match p.parse::<f64>() {
-                            Ok(literal) => matches!(v, Num::S(x) if *x == literal),
-                            Err(_) => true,
-                        });
-                if !literal_match {
-                    continue;
+                chosen = Some((params, body));
+                break;
+            }
+            if chosen.is_none() {
+                // the general partition: variable-only clauses, latest
+                // first
+                for (params, body) in clauses.iter().rev() {
+                    if params.len() == args.len()
+                        && params.iter().all(|p| p.parse::<f64>().is_err())
+                    {
+                        chosen = Some((params, body));
+                        break;
+                    }
                 }
+            }
+            let mut result: Option<Num> = None;
+            if let Some((params, body)) = chosen {
                 // the call frame: params shadow sheet variables; the
                 // body sees the sheet's variables, functions, and
                 // answer, but a zero subtotal (`total` in a body reads
@@ -1899,13 +1970,17 @@ fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) -> Result<Num
                 let body_result = eval_expr(body, &mut frame, bridge);
                 // the body's own steps belong to the watched line too
                 ctx.explain_steps.append(&mut frame.explain_steps);
+                // sibling calls share the budget: the frame's
+                // consumption returns to the caller on the error path
+                // as much as the success path, or branching recursion
+                // never accumulates
+                ctx.steps = frame.steps;
                 // union anything the frame recorded (bodies refuse
                 // refs, but the merge is the frame's contract), on the
                 // error path as much as the success path
                 ctx.saw_unresolved_targets
                     .extend(frame.saw_unresolved_targets);
                 result = Some(body_result?);
-                break;
             }
             ctx.depth -= 1;
             match result {
@@ -3149,21 +3224,36 @@ fact(5)
 
     #[test]
     fn runaway_computation_hits_the_budget() {
-        // exponential recursion: without memoisation this would burn
-        // CPU indefinitely; the budget stops it
+        // exponential recursion: without memoisation this burns
+        // millions of calls; the per-line budget stops it and fails
+        // only the calling line (spec.md "Evaluation semantics")
         let sheet = "\
+2 + 2
 fib(0) = 0
 fib(1) = 1
 fib(n) = fib(n - 1) + fib(n - 2)
 fib(30)
+42
 ";
-        // the point is proving evaluate_sheet terminates (the budget
-        // consumed ~1M steps) rather than hanging forever
-        let _lines = evaluate_sheet(sheet);
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[4].outcome,
+            Some(Outcome::Failed(e)) if matches!(e.kind, ErrKind::BudgetExceeded)
+        ));
+        // the failed line leaves the rest of the sheet intact
+        assert_eq!(
+            lines[0].outcome.as_ref().map(|o| o.render()),
+            Some("4".to_string())
+        );
+        assert_eq!(
+            lines[5].outcome.as_ref().map(|o| o.render()),
+            Some("42".to_string())
+        );
     }
 
     #[test]
     fn normal_sheets_stay_well_under_the_budget() {
+        // a heavy-but-normal sheet answers without budget failures
         let sheet = "\
 a = 10
 b = a * 2
@@ -3180,6 +3270,24 @@ f(c)
                 .as_ref()
                 .is_none_or(|o| !matches!(o, Outcome::Failed(_)))
         }));
+        // the hostile corpus's worst legitimate shapes (a 5000-deep
+        // unary chain, a caret chain) sit orders of magnitude under
+        // the cap
+        for sheet in [
+            format!("{}5", "-".repeat(5000)),
+            "2".to_string() + &"^2".repeat(30),
+        ] {
+            for line in evaluate_sheet(&sheet) {
+                assert!(
+                    !matches!(
+                        &line.outcome,
+                        Some(Outcome::Failed(e)) if matches!(e.kind, ErrKind::BudgetExceeded)
+                    ),
+                    "line {} hit the budget",
+                    line.number
+                );
+            }
+        }
     }
 
     #[test]
@@ -3461,18 +3569,19 @@ total
 
     #[test]
     fn guard_selection_matches_the_scalar_path() {
-        // the scalar selector walks definition order, first match
-        // wins: a general clause shadows later clauses, and the unit
-        // path answers the same value
+        // both engines select literal-first, nearest definition first
+        // (spec.md "Functions"): a literal clause defined after the
+        // general wins on both paths, and the latest general is the
+        // guard's else
         let sheet = "f(x) = x + 1\nf(0) = 99\nf(0)\nf(0) * 2 kg\n";
         let lines = evaluate_sheet(sheet);
         assert_eq!(
             lines[2].outcome.as_ref().map(|o| o.render()),
-            Some("1".to_string())
+            Some("99".to_string())
         );
         assert_eq!(
             lines[3].outcome.as_ref().map(|o| o.render()),
-            Some("2 kg".to_string())
+            Some("198 kg".to_string())
         );
         let sheet = "f(0) = 5\nf(x) = x + 1\nf(y) = y * 2\nf(0) * 3 kg\n";
         let lines = evaluate_sheet(sheet);
@@ -3480,6 +3589,41 @@ total
             lines[3].outcome.as_ref().map(|o| o.render()),
             Some("15 kg".to_string())
         );
+    }
+
+    #[test]
+    fn clause_selection_is_literal_first_nearest_definition() {
+        // spec.md "Functions": literals before variables, nearest
+        // definition first - a general clause defined first no longer
+        // swallows the base case, and a renamed redefinition wins
+        let sheet = "fact(n) = n * fact(n - 1)\nfact(0) = 1\nfact(5)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("120".to_string())
+        );
+        let sheet = "f(x) = x + 1\nf(y) = y * 10\nf(5)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("50".to_string())
+        );
+    }
+
+    #[test]
+    fn keyword_named_definitions_report_the_keyword() {
+        let lines = evaluate_sheet("total(x) = x\n");
+        assert!(matches!(
+            &lines[0].outcome,
+            Some(Outcome::Failed(e))
+                if e.kind.to_string().contains("cannot assign to `total`")
+        ));
+        let lines = evaluate_sheet("answer(x) = x\n");
+        assert!(matches!(
+            &lines[0].outcome,
+            Some(Outcome::Failed(e))
+                if e.kind.to_string().contains("cannot assign to `answer`")
+        ));
     }
 
     #[test]
@@ -3492,6 +3636,47 @@ total
             &lines[2].outcome,
             Some(Outcome::Failed(e)) if e.kind.to_string().contains("two arities")
         ));
+    }
+
+    #[test]
+    fn guard_literal_order_matches_the_scalar_path() {
+        // overlapping literal patterns: the scalar selector walks the
+        // literal partition latest-first, so the nearest literal wins
+        // on both paths (the guard folds forward so the last-defined
+        // clause is outermost)
+        let sheet = "f(0, x) = 100 + x\nf(x, 0) = x + 200\nf(a, b) = a + b\nkg * f(0, 0)\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[3].outcome.as_ref().map(|o| o.render()),
+            Some("200 kg".to_string())
+        );
+        let scalar =
+            evaluate_sheet("f(0, x) = 100 + x\nf(x, 0) = x + 200\nf(a, b) = a + b\nf(0, 0)\n");
+        assert_eq!(
+            scalar[3].outcome.as_ref().map(|o| o.render()),
+            Some("200".to_string())
+        );
+    }
+
+    #[test]
+    fn branching_recursion_stays_scalar_only_on_the_unit_path() {
+        // numbat's VM has no step or depth cap and the scalar budget
+        // cannot see bridge work: a body calling its own fn more than
+        // once per invocation must never seed (the fib-freeze shape)
+        let sheet = "fib(0) = 0\nfib(1) = 1\nfib(n) = fib(n - 1) + fib(n - 2)\nkg * fib(45)\n";
+        let lines = evaluate_sheet(sheet);
+        assert!(matches!(
+            &lines[3].outcome,
+            Some(Outcome::Failed(e))
+                if e.kind.to_string().contains("branching recursion")
+        ));
+        // linear self-recursion still compiles
+        let sheet = "fact(0) = 1\nfact(n) = n * fact(n - 1)\nfact(5) * 2 kg\n";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(|o| o.render()),
+            Some("240 kg".to_string())
+        );
     }
 
     #[test]

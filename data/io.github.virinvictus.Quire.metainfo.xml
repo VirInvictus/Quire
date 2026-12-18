@@ -63,6 +63,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.5.12" date="2026-12-18">
+      <description>
+        <p>Function clause selection follows the spec: literal
+        patterns match before general clauses and the nearest
+        definition wins, repeated literal patterns parse as distinct
+        slots, and keyword-named definitions report the keyword.
+        Evaluation enforces its step budget and branching-recursive
+        functions stay off the unit path, so runaway recursion such
+        as a naive fib(45) fails its line quickly instead of
+        freezing the app.</p>
+      </description>
+    </release>
     <release version="1.5.11" date="2026-12-18">
       <description>
         <p>Unit-bridge fixes: datetimes stored in variables or

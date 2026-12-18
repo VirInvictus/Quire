@@ -9,8 +9,15 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.5.11)
+## Where this stands (updated 2026-12-18, v1.5.12)
 
+v1.5.12 enforces the per-line step budget (exponential recursion
+fails its own line as "computation budget exceeded" in a fraction of
+a second instead of freezing the app) and makes clause selection
+spec-exact: literal patterns before general clauses, nearest
+definition wins, repeated literal patterns are distinct slots, and
+keyword-named definitions report the keyword. The bridge guard
+follows the same rule.
 v1.5.11 repairs the unit-bridge family: datetimes seed as parseable
 `datetime(...)` calls (stored datetime variables and `&N` refs to
 datetime lines compose), `&N` substitution parenthesizes, skips
@@ -288,7 +295,13 @@ value accumulating under Unreleased.
   recursive definition cycles (self-recursion compiles - numbat
   registers the fn before its body) and one fn called at two arities
   on one line (one numbat signature per name; the guard compiles the
-  demanded arity and the scalar selector's definition-order walk).
+  demanded arity under the selector's literal-first,
+  nearest-definition rule - the guard chain folds the literal
+  clauses FORWARD so the latest-defined one is outermost). The guard
+  also refuses branching self-recursion (a body calling its own fn
+  more than once): numbat's VM has no step or depth cap and the
+  scalar budget cannot see bridge work, so the exponential-fib shape
+  must never seed; linear self-recursion compiles fine.
 - The debug surface: evaluate_sheet_stats (lines, passes, capped)
   and quire-cli --stats on the CLI side; QUIRE_DEBUG=1 on the app
   side eprints per-burst lines/passes/cap/elapsed/column-px/over-

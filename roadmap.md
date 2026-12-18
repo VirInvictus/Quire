@@ -71,6 +71,7 @@ with every Soulver edge case.
 - **v1.5.0 to v1.5.3:** Added evaluation stats, diagnostics, and mortgage and freelance templates, then polished the tour.
 - **v1.5.4 to v1.5.6:** Hardened reference passes, grammar, and result semantics.
 - **v1.5.7 to v1.5.9:** Updated GTK styling, rejected invalid numeric results, and hardened CLI output and stats.
+- **v1.5.10 to v1.5.12:** Repaired the script-test net and large-value rendering, repaired the unit-bridge family (datetimes, line references, mixed lines, bridged functions), and enforced the step budget and spec-exact clause selection.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

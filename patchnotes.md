@@ -2,6 +2,24 @@
 
 Newest first.
 
+## v1.5.12 (2026-12-18)
+
+- Fixed (#23): function clause selection follows spec.md exactly -
+  literal-pattern clauses match before general ones and the nearest
+  definition wins, so a general clause defined first no longer
+  swallows the base case (`fact(n)` before `fact(0)` now answers
+  120) and a redefinition under a new parameter name wins below.
+  Repeated literal patterns in one clause are distinct slots
+  (`f(0, 0) = 1` parses) while duplicate bindable names still fail,
+  and `total(x) = x` reports "cannot assign to `total`" instead of
+  an unrelated parse error.
+- Fixed (#22): evaluation enforces its per-line step budget.
+  Exponentially branching recursion such as `fib(45)` now fails its
+  own line as "computation budget exceeded" in a fraction of a
+  second instead of freezing the app, and branching-recursive
+  functions refuse the unit path (the unit engine has no step cap of
+  its own); normal sheets sit orders of magnitude under the cap.
+
 ## v1.5.11 (2026-12-18)
 
 - Fixed (#24): a datetime stored in a variable or referenced with

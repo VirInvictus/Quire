@@ -431,10 +431,6 @@ fn run_pass(
     (out, ctx)
 }
 
-/// Evaluate a single line against a fresh context. Table-test and
-/// app convenience; sheets go through `evaluate_sheet`. An unbound
-/// reference has nothing to say context-free, so it surfaces here as
-/// a `NoAnswer`-shaped error.
 /// The dimension-checked sum of the answered lines in
 /// `start_line..=end_line` (either order): scalars stay on the f64
 /// path, quantities sum through the bridge exactly like `total`, a
@@ -455,10 +451,13 @@ pub fn sum_lines(text: &str, start_line: usize, end_line: usize) -> Option<Outco
         if line.number < start || line.number > end {
             continue;
         }
-        match line.outcome? {
-            Outcome::Value(v) => sum.push(Num::S(v)),
-            Outcome::Quantity(v) => sum.push(Num::Q(v)),
-            Outcome::Failed(_) => continue,
+        match line.outcome {
+            // unanswered lines (prose, headings, blanks) sit BETWEEN
+            // answered ones in real sheets: skipped, never poisoned
+            None => continue,
+            Some(Outcome::Value(v)) => sum.push(Num::S(v)),
+            Some(Outcome::Quantity(v)) => sum.push(Num::Q(v)),
+            Some(Outcome::Failed(_)) => continue,
         }
         count += 1;
     }
@@ -469,6 +468,10 @@ pub fn sum_lines(text: &str, start_line: usize, end_line: usize) -> Option<Outco
     finish_sum(&sum, &mut bridge).ok().map(|num| num.outcome())
 }
 
+/// Evaluate a single line against a fresh context. Table-test and
+/// app convenience; sheets go through `evaluate_sheet`. An unbound
+/// reference has nothing to say context-free, so it surfaces here as
+/// a `NoAnswer`-shaped error.
 pub fn evaluate_line(raw: &str) -> Option<Outcome> {
     let mut ctx = Ctx::default();
     let mut bridge = Bridge::new();
@@ -3749,5 +3752,17 @@ total
         let sheet = "5 kg\n3 kg + 2 m\n7 kg\n";
         let out = sum_lines(sheet, 1, 3).expect("two good kg lines sum");
         assert_eq!(out.render(), "12 kg");
+    }
+
+    #[test]
+    fn sum_lines_skips_what_sits_between() {
+        // prose, headings, and blanks between answered lines are
+        // skipped, not sum-killers (the real budget shape)
+        let sheet = "rent = 950\nsome words about rent\n\ngroceries = 250\ntransit = 70\n";
+        let out = sum_lines(sheet, 1, 5).expect("three answered lines sum");
+        assert_eq!(out.render(), "1,270");
+        // an overflow sum omits the indicator instead of showing inf
+        let sheet = "9.5^999\n9.5^999\n";
+        assert!(sum_lines(sheet, 1, 2).is_none());
     }
 }

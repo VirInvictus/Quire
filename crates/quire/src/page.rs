@@ -283,6 +283,11 @@ impl QuirePage {
         self.cursor_line.set(-1);
         self.refresh_answers();
         self.refresh_cursor_line();
+        // set_text collapses the selection without emitting mark-set:
+        // the previous sheet's sum must not linger under the title
+        if let Some(f) = self.on_selection_sum.borrow().as_ref() {
+            f(None);
+        }
     }
 
     /// Save the sheet to `file`; returns the IO error message on
@@ -472,8 +477,15 @@ impl QuirePage {
     /// selection collapses below two answered lines.
     fn wire_selection_sum(page: &Rc<Self>, buffer: &sourceview5::Buffer) {
         let page = Rc::downgrade(page);
+        // BOTH marks: keyboard extension and mouse drags move only
+        // `insert` (the bound sits at the press anchor); double-click
+        // drags and Ctrl+A move `selection_bound`. A selection change
+        // always moves at least one of the pair.
         buffer.connect_mark_set(move |_, _location, mark| {
-            if mark.name().as_deref() != Some("selection_bound") {
+            if !matches!(
+                mark.name().as_deref(),
+                Some("insert") | Some("selection_bound")
+            ) {
                 return;
             }
             let Some(page) = page.upgrade() else { return };

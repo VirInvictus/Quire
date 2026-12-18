@@ -62,7 +62,8 @@ impl QuireWindow {
         // selection covers two or more answered lines
         let sum_label = gtk4::Label::new(None);
         sum_label.add_css_class("quire-selection-sum");
-        sum_label.set_visible(false);
+        // always allocated (empty text): showing/hiding the label
+        // would grow and shrink the headerbar, shifting the sheet
         let title_stack = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         title_stack.append(&title);
         title_stack.append(&sum_label);
@@ -102,11 +103,8 @@ impl QuireWindow {
         // the selection sum rides the page's callback into the
         // headerbar's subtitle line
         page.set_on_selection_sum(move |sum| match sum {
-            Some(text) => {
-                sum_label.set_text(&text);
-                sum_label.set_visible(true);
-            }
-            None => sum_label.set_visible(false),
+            Some(text) => sum_label.set_text(&text),
+            None => sum_label.set_text(""),
         });
 
         // the sheet's number toggle lives in GSettings and drives the

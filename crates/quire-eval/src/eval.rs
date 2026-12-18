@@ -401,8 +401,12 @@ fn run_pass(
     for line in lines {
         ctx.line = line.number;
         // one budget per line: a runaway line fails alone, and the
-        // next line starts fresh (spec.md containment)
+        // next line starts fresh (spec.md containment). Depth resets
+        // with it - a failing line that unwound through `?` skips its
+        // own decrements, and the residual count would otherwise
+        // starve innocent lines' call depth.
         ctx.steps = 0;
+        ctx.depth = 0;
         let outcome = match line.kind {
             LineKind::Expression => eval_line(&line.raw, &mut ctx, bridge),
             LineKind::Text => mixed_line(&line.raw, &[], &mut ctx, bridge),

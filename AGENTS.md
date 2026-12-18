@@ -394,7 +394,7 @@ value accumulating under Unreleased.
   path ONLY: `parser::parse_strict` is the mixed skeleton's
   grammar, so prose remnants never gain products. Because
   value-unit shapes (`5 kg + 300 g`) parse on the scalar path now,
-  `unit_line` in eval.rs catches UnknownName failures on
+  `unit_line` in eval/bridge.rs catches UnknownName failures on
   bridge-known names - the parse-failed route alone no longer
   reaches every unit line. Honest near-miss errors therefore
   surface from the first unknown name, not the parser.

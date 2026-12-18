@@ -10,8 +10,11 @@ Newest first.
   `FnParam` enum instead of strings re-parsed per dispatch, and the
   date-shape and assignment-header rules each live in one shared
   helper. The unused `QuireView` GObject subclass is gone; the
-  editor is a plain `sourceview5::View`. No behavior change: the
-  full suite, script sheets, and templates pass unchanged.
+  editor is a plain `sourceview5::View`. Behavior is unchanged
+  except one corner the spec always intended: a function slot whose
+  text parses as a non-finite float (`inf`, `nan`) was a literal
+  pattern before and is a name now. The full suite, script sheets,
+  and templates pass unchanged.
 
 ## v1.10.0 (2026-12-18)
 

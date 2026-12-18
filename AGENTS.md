@@ -9,9 +9,13 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.7.0)
+## Where this stands (updated 2026-12-18, v1.8.0)
 
-v1.7.0 adds the caret-focus reference highlight (#45): a pure
+v1.8.0 adds the live selection sum (#46): quire_eval::sum_lines
+(dimension-checked, scalar/quantity like total, None under two
+answered lines or on a mixed-dimension selection) observed through
+selection-bound mark moves and reported to a headerbar subtitle
+label styled in APP_CSS. v1.7.0 adds the caret-focus reference highlight (#45): a pure
 planner (refs::ref_highlight - target lines + referencing token
 spans in CHARS) feeds two TextTags (full-height accent band on
 targets, token tint on referencing spans) refreshed alongside the

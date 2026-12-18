@@ -134,6 +134,10 @@ whole = total
 // this sheet is yours - edit it, or start fresh with Ctrl+N
 ";
 
+/// The selection-sum callback: `Some(formatted sum)` while the
+/// selection covers two or more answered lines, `None` otherwise.
+type SelectionSumFn = Box<dyn Fn(Option<String>)>;
+
 pub struct QuirePage {
     pub view: QuireView,
     buffer: sourceview5::Buffer,
@@ -169,6 +173,9 @@ pub struct QuirePage {
     ref_target_tag: sourceview5::Tag,
     ref_span_tag: sourceview5::Tag,
     ref_signature: RefCell<crate::refs::RefHighlight>,
+    /// the selection-sum callback (#46): Some(formatted sum) while a
+    /// multi-line selection covers 2+ answered lines, None otherwise
+    on_selection_sum: RefCell<Option<SelectionSumFn>>,
     /// the (line, span) set the error highlights were last painted
     /// from; identical sets skip the teardown/rebuild
     error_signature: RefCell<Vec<(u32, usize, usize)>>,
@@ -214,10 +221,12 @@ impl QuirePage {
             ref_target_tag: sourceview5::Tag::new(Some("quire-ref-target")),
             ref_span_tag: sourceview5::Tag::new(Some("quire-ref-span")),
             ref_signature: RefCell::new(crate::refs::RefHighlight::default()),
+            on_selection_sum: RefCell::new(None),
             error_signature: RefCell::new(Vec::new()),
         });
         Self::wire_evaluation(&page, &buffer);
         Self::wire_answer_tooltips(&page);
+        Self::wire_selection_sum(&page, &buffer);
         // one delayed repaint: on a very first run the fonts were
         // installed moments ago and the earliest frames can resolve
         // text against a cold font cache; repainting once the map is
@@ -274,6 +283,11 @@ impl QuirePage {
         self.cursor_line.set(-1);
         self.refresh_answers();
         self.refresh_cursor_line();
+        // set_text collapses the selection without emitting mark-set:
+        // the previous sheet's sum must not linger under the title
+        if let Some(f) = self.on_selection_sum.borrow().as_ref() {
+            f(None);
+        }
     }
 
     /// Save the sheet to `file`; returns the IO error message on
@@ -456,6 +470,62 @@ impl QuirePage {
     /// dark/light flip repaints on the next caret move. Tag
     /// applications sit outside the undo stream, so moving around
     /// never pollutes undo history.
+    /// Observe selection-bound moves and report the live selection
+    /// sum (#46): the engine sums the answered lines in the selected
+    /// range (dimension-checked, exactly like `total`), and the
+    /// callback receives the formatted value - or None whenever the
+    /// selection collapses below two answered lines.
+    fn wire_selection_sum(page: &Rc<Self>, buffer: &sourceview5::Buffer) {
+        let page = Rc::downgrade(page);
+        // BOTH marks: keyboard extension and mouse drags move only
+        // `insert` (the bound sits at the press anchor); double-click
+        // drags and Ctrl+A move `selection_bound`. A selection change
+        // always moves at least one of the pair.
+        buffer.connect_mark_set(move |_, _location, mark| {
+            if !matches!(
+                mark.name().as_deref(),
+                Some("insert") | Some("selection_bound")
+            ) {
+                return;
+            }
+            let Some(page) = page.upgrade() else { return };
+            page.refresh_selection_sum();
+        });
+    }
+
+    /// Compute the current selection's sum and report it through the
+    /// callback. One engine evaluation per selection-bound move while
+    /// a selection is live (cursor moves without a selection return
+    /// None before any evaluation).
+    fn refresh_selection_sum(&self) {
+        let sum = if self.buffer.has_selection() {
+            let ins = self.cursor_iter();
+            let bound = self.buffer.selection_bound();
+            let a = ins.line() as usize + 1;
+            let b = self.buffer.iter_at_mark(&bound).line() as usize + 1;
+            let text = self
+                .buffer
+                .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true)
+                .to_string();
+            quire_eval::sum_lines(&text, a, b).map(|outcome| {
+                // scalars honor the answer-decimals setting; quantities
+                // render through the engine's own display
+                match &outcome {
+                    quire_eval::Outcome::Value(v) => match crate::settings::answer_decimals() {
+                        Some(cap) => quire_eval::format_number_with(*v, cap),
+                        None => quire_eval::format_number(*v),
+                    },
+                    other => other.render(),
+                }
+            })
+        } else {
+            None
+        };
+        if let Some(f) = self.on_selection_sum.borrow().as_ref() {
+            f(sum);
+        }
+    }
+
     pub fn wire_cursor_line(self: &Rc<Self>, buffer: &sourceview5::Buffer) {
         buffer.tag_table().add(&self.cursor_tag);
         // full-height: the background spans the line's whole height
@@ -945,6 +1015,13 @@ impl QuirePage {
             tooltip.set_text(Some(&cell.text));
             true
         });
+    }
+
+    /// Register the callback fired when the selection sum changes:
+    /// `Some(formatted sum)` while the selection covers two or more
+    /// answered lines, `None` otherwise (spec.md "Results").
+    pub fn set_on_selection_sum(&self, f: impl Fn(Option<String>) + 'static) {
+        *self.on_selection_sum.borrow_mut() = Some(Box::new(f));
     }
 
     /// Register the callback fired with a fresh sheet index after

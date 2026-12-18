@@ -431,6 +431,43 @@ fn run_pass(
     (out, ctx)
 }
 
+/// The dimension-checked sum of the answered lines in
+/// `start_line..=end_line` (either order): scalars stay on the f64
+/// path, quantities sum through the bridge exactly like `total`, a
+/// scalar/quantity mix promotes the same way. `None` when fewer
+/// than two answered lines are in range, when the mix cannot sum
+/// (a mixed-dimension selection never lies), or when the sum
+/// overflows. Failed lines are skipped, not poisoned - a selection
+/// is a view, not a subtotal.
+pub fn sum_lines(text: &str, start_line: usize, end_line: usize) -> Option<Outcome> {
+    let (start, end) = if start_line <= end_line {
+        (start_line, end_line)
+    } else {
+        (end_line, start_line)
+    };
+    let mut sum = Sum::default();
+    let mut count = 0usize;
+    for line in evaluate_sheet(text) {
+        if line.number < start || line.number > end {
+            continue;
+        }
+        match line.outcome {
+            // unanswered lines (prose, headings, blanks) sit BETWEEN
+            // answered ones in real sheets: skipped, never poisoned
+            None => continue,
+            Some(Outcome::Value(v)) => sum.push(Num::S(v)),
+            Some(Outcome::Quantity(v)) => sum.push(Num::Q(v)),
+            Some(Outcome::Failed(_)) => continue,
+        }
+        count += 1;
+    }
+    if count < 2 {
+        return None;
+    }
+    let mut bridge = Bridge::new();
+    finish_sum(&sum, &mut bridge).ok().map(|num| num.outcome())
+}
+
 /// Evaluate a single line against a fresh context. Table-test and
 /// app convenience; sheets go through `evaluate_sheet`. An unbound
 /// reference has nothing to say context-free, so it surfaces here as
@@ -3690,5 +3727,42 @@ total
             &lines[2].outcome,
             Some(Outcome::Failed(e)) if e.kind.to_string().contains("scalar-only")
         ));
+    }
+
+    #[test]
+    fn sum_lines_sums_scalars_and_quantities() {
+        let sheet = "rent = 950\ngroceries = 250\ntransit = 70\n";
+        let out = sum_lines(sheet, 1, 3).expect("three scalars sum");
+        assert_eq!(out.render(), "1,270");
+        // quantities through the bridge, either range order
+        let sheet = "5 kg\n300 g\n";
+        let out = sum_lines(sheet, 2, 1).expect("compatible quantities sum");
+        assert_eq!(out.render(), "5300 g");
+    }
+
+    #[test]
+    fn sum_lines_omits_what_cannot_sum() {
+        // mixed dimensions never lie: no sum rather than a wrong one
+        let sheet = "5 kg\n3 m\n";
+        assert!(sum_lines(sheet, 1, 2).is_none());
+        // fewer than two answered lines: nothing to show
+        assert!(sum_lines("5 kg\nsome words\n", 1, 2).is_none());
+        assert!(sum_lines("5 kg\n", 1, 1).is_none());
+        // failed lines are skipped, not poisoned
+        let sheet = "5 kg\n3 kg + 2 m\n7 kg\n";
+        let out = sum_lines(sheet, 1, 3).expect("two good kg lines sum");
+        assert_eq!(out.render(), "12 kg");
+    }
+
+    #[test]
+    fn sum_lines_skips_what_sits_between() {
+        // prose, headings, and blanks between answered lines are
+        // skipped, not sum-killers (the real budget shape)
+        let sheet = "rent = 950\nsome words about rent\n\ngroceries = 250\ntransit = 70\n";
+        let out = sum_lines(sheet, 1, 5).expect("three answered lines sum");
+        assert_eq!(out.render(), "1,270");
+        // an overflow sum omits the indicator instead of showing inf
+        let sheet = "9.5^999\n9.5^999\n";
+        assert!(sum_lines(sheet, 1, 2).is_none());
     }
 }

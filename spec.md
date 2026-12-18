@@ -502,6 +502,13 @@ their implied dot sits where the region's fractional dots are, and
 the column's right alignment lines every dot in the region up.
 Quantities, errors, hex and bin keep their own shapes.
 
+Selecting two or more answered lines shows their dimension-checked
+sum in the header - scalars and quantities sum exactly like
+`total`, honoring the answer-decimals setting, and a
+mixed-dimension selection shows nothing rather than lying. The
+indicator hides when the selection drops below two answered lines.
+Presentation only: the sheet is never touched.
+
 ## The breakdown (Phase 7)
 
 Ctrl+clicking a math line opens a popover with its step-by-step

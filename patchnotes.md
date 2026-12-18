@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v1.8.0 (2026-12-18)
+
+- Added (#46): selecting two or more answered lines shows their
+  dimension-checked sum live in the header. Scalars and quantities
+  sum exactly like `total` (a scalar/quantity mix promotes the same
+  way), a mixed-dimension selection shows nothing rather than lying,
+  and the indicator hides when the selection drops below two
+  answered lines. Presentation only: the sheet is never touched.
+
 ## v1.7.0 (2026-12-18)
 
 - Added (#45): the editor traces the reference graph around the

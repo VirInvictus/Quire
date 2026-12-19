@@ -111,8 +111,15 @@ pub fn index_sheet(text: &str) -> SheetIndex {
                     continue;
                 }
                 // the shared header rule decides the name; the
-                // identifier shape is split_assignment's guarantee
-                if let Some((name, _)) = crate::parser::split_assignment(t) {
+                // outline lists BOUND names, so digit-led pseudo-
+                // assignments (`5 = 3` errors on its own line either
+                // way) stay out of the index
+                if let Some((name, _)) = crate::parser::split_assignment(t)
+                    && name
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                {
                     // `total` and `answer` are keywords the parser
                     // rejects (AssignToKeyword), and `of` carries its
                     // own token that can never bind: none of the three
@@ -243,6 +250,15 @@ fn is_assignment(t: &str) -> bool {
 mod tests {
     use super::*;
     use LineKind as K;
+
+    #[test]
+    fn digit_led_pseudo_assignments_stay_out_of_the_index() {
+        // `5 = 3` errors on its own line either way; the outline
+        // must not list a digit-led name as a definition
+        let idx = index_sheet("5 = 3\n2x = 5\nreal = 7\n");
+        let names: Vec<&str> = idx.assignments.iter().map(|(_, n)| n.as_str()).collect();
+        assert_eq!(names, vec!["real"]);
+    }
 
     #[test]
     fn classifies_lines() {

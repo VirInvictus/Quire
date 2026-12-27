@@ -148,6 +148,10 @@ either alone gives a working Quire.
 
 Use the [issue tracker](https://github.com/VirInvictus/Quire/issues) for reproducible defects. Include the project version, relevant environment details and reproduction steps; remove credentials and private data from logs or examples.
 
+## On the site
+
+The [Quire entry](https://virinvictus.github.io/codex/quire/) in the Vir Invictus software catalogue.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

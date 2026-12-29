@@ -79,6 +79,7 @@ with every Soulver edge case.
 - **v1.9.0:** Amended the Numbers grammar: underscore separators and hex/binary literals parse on both engine paths.
 - **v1.10.0:** The two dev torture sheets left the template menu; they show under QUIRE_DEBUG=1.
 - **v1.11.0:** Refactor batch: eval.rs split into submodules, typed FnParam parameters, shared date/assignment helpers, QuireView removed.
+- **v1.11.1 (2026-12-28):** Added save conflict protection and strict UTF-8 validation on open and reload.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

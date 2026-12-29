@@ -21,6 +21,8 @@ buffer and binding intact and points to Save As.
 - The desktop app starts in `crates/quire/src/main.rs`. The window
   owns document commands and the page owns buffer editing, reference
   marks, evaluation, and answer rendering.
+- The answers column and selection sum share one evaluation. Selection
+  changes sum the stored outcomes using ordered, exclusive GTK bounds.
 - `crates/quire-cli/src/main.rs` reads a UTF-8 sheet from a path or
   stdin and renders it as text or JSON. File operands retain their OS
   representation through filesystem access.

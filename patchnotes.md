@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v1.11.5 (2026-12-29): Keep selection sums in sync with displayed answers
+
+- Fixed (#76): a selection ending at the start of the next line
+  excludes that line's answer in either selection direction.
+- Changed (#81): the header sums the outcomes already used by the
+  answers column. Moving the selection skips sheet evaluation, and
+  editing the sheet refreshes both together.
+
 ## v1.11.4 (2026-12-29): Fix forward references and CLI paths, and verify build requirements
 
 - Fixed (#69): a forward reference can use the answer from a later prose line.

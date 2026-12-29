@@ -77,9 +77,9 @@ values `2,400`, `950`, and `3,350` live as you type.
   a `- [ ]` checkbox to tick it
 - Answers align on the decimal point within each heading region, and
   the Outline button lists headings plus every defined name
-- Select a few answered lines and the header shows their
-  dimension-checked sum live - no temporary `total` line, no tags,
-  the sheet untouched
+- Select text on two or more answered lines to see their
+  dimension-checked sum in the header. It updates with the answers
+  as you edit
 - Markdown structure (headings, lists, task checkboxes, emphasis,
   `//` comments) as styled text. Documents are plain UTF-8. If the file
   changes on disk while you edit it, Quire keeps your edits in the buffer

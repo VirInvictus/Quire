@@ -16,6 +16,12 @@ pub struct AnswerCell {
     pub error_span: Option<(usize, usize)>,
 }
 
+#[derive(Default)]
+pub struct Evaluation {
+    pub cells: HashMap<u32, AnswerCell>,
+    pub lines: Vec<quire_eval::LineOutcome>,
+}
+
 /// Per-line answer formats, cycled with Alt+Up/Down (Phase 7).
 /// Keyed by line number; the choice travels with the line NUMBER,
 /// so it shifts when the sheet's structure shifts (the stable
@@ -68,24 +74,25 @@ pub fn compute(sheet: &str) -> HashMap<u32, AnswerCell> {
     compute_with_formats(sheet, &Default::default(), None)
 }
 
-pub fn compute_with_formats(
+#[cfg(test)]
+fn compute_with_formats(
     sheet: &str,
     formats: &HashMap<u32, LineFormat>,
     max_decimals: Option<u32>,
 ) -> HashMap<u32, AnswerCell> {
-    compute_with_formats_stats(sheet, formats, max_decimals).0
+    compute_with_formats_stats(sheet, formats, max_decimals)
+        .0
+        .cells
 }
 
-/// The answer cells plus the stats of the SAME evaluation that built
-/// them (`QUIRE_DEBUG=1` reports what was displayed, not a second
-/// run). One pass over the sheet: the raw lines are collected once
-/// and the region model reads the evaluation's own line kinds, so
-/// there is no second parse and no per-line `lines().nth` scan.
+/// Answer cells, raw outcomes, and stats from the same evaluation.
+/// The region model uses the evaluated line kinds and the original
+/// lines supply error spans.
 pub fn compute_with_formats_stats(
     sheet: &str,
     formats: &HashMap<u32, LineFormat>,
     max_decimals: Option<u32>,
-) -> (HashMap<u32, AnswerCell>, quire_eval::SheetStats) {
+) -> (Evaluation, quire_eval::SheetStats) {
     let raw_lines: Vec<&str> = sheet.lines().collect();
     let (lines, stats) = quire_eval::evaluate_sheet_stats(sheet);
     // the region model reads the evaluation's own line kinds: one
@@ -99,17 +106,17 @@ pub fn compute_with_formats_stats(
         region_of.insert(line.number as u32, region);
     }
     let mut map: HashMap<u32, AnswerCell> = lines
-        .into_iter()
+        .iter()
         .filter_map(|line| {
             let format = formats.get(&(line.number as u32)).copied();
             let line_raw = raw_lines.get(line.number - 1).copied().unwrap_or("");
-            let cell = match line.outcome? {
+            let cell = match line.outcome.as_ref()? {
                 Outcome::Value(v) => AnswerCell {
                     error_span: None,
                     text: match format {
                         None | Some(LineFormat::Standard) => match max_decimals {
-                            Some(cap) => quire_eval::format_number_with(v, cap),
-                            None => quire_eval::format_number(v),
+                            Some(cap) => quire_eval::format_number_with(*v, cap),
+                            None => quire_eval::format_number(*v),
                         },
                         Some(LineFormat::Fixed2) => format!("{v:.2}"),
                         // hex and bin are integer shapes within the
@@ -117,16 +124,16 @@ pub fn compute_with_formats_stats(
                         // (negative, fractional, or too large to cast
                         // faithfully) stays on the previous format
                         Some(LineFormat::Hex)
-                            if v >= 0.0 && v.fract() == 0.0 && v < EXACT_F64_INTEGER_MAX =>
+                            if *v >= 0.0 && v.fract() == 0.0 && *v < EXACT_F64_INTEGER_MAX =>
                         {
-                            format!("{:#x}", v as i64)
+                            format!("{:#x}", *v as i64)
                         }
                         Some(LineFormat::Bin)
-                            if v >= 0.0 && v.fract() == 0.0 && v < EXACT_F64_INTEGER_MAX =>
+                            if *v >= 0.0 && v.fract() == 0.0 && *v < EXACT_F64_INTEGER_MAX =>
                         {
-                            format!("{:#b}", v as i64)
+                            format!("{:#b}", *v as i64)
                         }
-                        _ => quire_eval::format_number(v),
+                        _ => quire_eval::format_number(*v),
                     },
                     is_error: false,
                 },
@@ -135,7 +142,7 @@ pub fn compute_with_formats_stats(
                 // does not apply to them
                 Outcome::Quantity(v) => AnswerCell {
                     error_span: None,
-                    text: quire_eval::render(&v),
+                    text: quire_eval::render(v),
                     is_error: false,
                 },
                 Outcome::Failed(e) => AnswerCell {
@@ -148,7 +155,7 @@ pub fn compute_with_formats_stats(
         })
         .collect();
     align_regions(&region_of, &mut map);
-    (map, stats)
+    (Evaluation { cells: map, lines }, stats)
 }
 
 /// The region model (spec.md "Results"): within each heading region,
@@ -320,7 +327,9 @@ mod tests {
         // the cells: identical cells, and the stats describe the
         // sheet (one pass here, no cap)
         let sheet = "1 + 1\n# H\n2 * 2\n";
-        let (cells, stats) = compute_with_formats_stats(sheet, &Default::default(), None);
+        let (evaluation, stats) = compute_with_formats_stats(sheet, &Default::default(), None);
+        let cells = evaluation.cells;
+        assert_eq!(evaluation.lines[0].outcome, Some(Outcome::Value(2.0)));
         // the cells are the formatted values the renderer would show
         assert_eq!(cells[&1].text, "2");
         assert_eq!(cells[&3].text, "4");

@@ -369,6 +369,16 @@ fn run_pass(
 /// overflows. Failed lines are skipped, not poisoned - a selection
 /// is a view, not a subtotal.
 pub fn sum_lines(text: &str, start_line: usize, end_line: usize) -> Option<Outcome> {
+    sum_evaluated_lines(&evaluate_sheet(text), start_line, end_line)
+}
+
+/// Sum an inclusive range of one-based line numbers from a prior evaluation.
+/// Uses the same dimension, precision, and omission rules as [`sum_lines`].
+pub fn sum_evaluated_lines(
+    lines: &[LineOutcome],
+    start_line: usize,
+    end_line: usize,
+) -> Option<Outcome> {
     let (start, end) = if start_line <= end_line {
         (start_line, end_line)
     } else {
@@ -376,16 +386,16 @@ pub fn sum_lines(text: &str, start_line: usize, end_line: usize) -> Option<Outco
     };
     let mut sum = Sum::default();
     let mut count = 0usize;
-    for line in evaluate_sheet(text) {
+    for line in lines {
         if line.number < start || line.number > end {
             continue;
         }
-        match line.outcome {
+        match line.outcome.as_ref() {
             // unanswered lines (prose, headings, blanks) sit BETWEEN
             // answered ones in real sheets: skipped, never poisoned
             None => continue,
-            Some(Outcome::Value(v)) => sum.push(Num::S(v)),
-            Some(Outcome::Quantity(v)) => sum.push(Num::Q(v)),
+            Some(Outcome::Value(v)) => sum.push(Num::S(*v)),
+            Some(Outcome::Quantity(v)) => sum.push(Num::Q(v.clone())),
             Some(Outcome::Failed(_)) => continue,
         }
         count += 1;
@@ -393,7 +403,10 @@ pub fn sum_lines(text: &str, start_line: usize, end_line: usize) -> Option<Outco
     if count < 2 {
         return None;
     }
-    let mut bridge = Bridge::new();
+    let mut bridge = match &sum {
+        Sum::S(_) => None,
+        Sum::Q(_) => Bridge::new(),
+    };
     finish_sum(&sum, &mut bridge).ok().map(|num| num.outcome())
 }
 

@@ -145,6 +145,11 @@ struct BoundFile {
     etag: Option<glib::GString>,
 }
 
+struct CopyExpression {
+    line_index: usize,
+    source: Option<String>,
+}
+
 pub struct QuirePage {
     pub view: sourceview5::View,
     buffer: sourceview5::Buffer,
@@ -158,6 +163,8 @@ pub struct QuirePage {
     on_reindex: RefCell<Option<ReindexCallback>>,
     /// The displayed answers and the raw outcomes from that evaluation.
     answers: RefCell<answers::Evaluation>,
+    copy_expression: RefCell<Option<CopyExpression>>,
+    copy_expression_action: gio::SimpleAction,
     #[cfg(test)]
     evaluation_count: Cell<usize>,
     /// per-line answer formats (Alt+Up/Down), keyed by line number;
@@ -224,6 +231,8 @@ impl QuirePage {
             loading: Cell::new(false),
             on_reindex: RefCell::new(None),
             answers: RefCell::new(answers::Evaluation::default()),
+            copy_expression: RefCell::new(None),
+            copy_expression_action: gio::SimpleAction::new("copy-expression", None),
             #[cfg(test)]
             evaluation_count: Cell::new(0),
             formats: RefCell::new(std::collections::HashMap::new()),
@@ -240,7 +249,8 @@ impl QuirePage {
         Self::wire_evaluation(&page, &buffer);
         Self::wire_reference_edits(&page);
         Self::wire_answer_tooltips(&page);
-        Self::wire_selection_sum(&page, &buffer);
+        Self::wire_selection(&page, &buffer);
+        Self::wire_copy_expression(&page);
         // one delayed repaint: on a very first run the fonts were
         // installed moments ago and the earliest frames can resolve
         // text against a cold font cache; repainting once the map is
@@ -506,17 +516,9 @@ impl QuirePage {
         self.view.add_controller(controller);
     }
 
-    /// The cursor-line highlight: a full-height background tag riding
-    /// the caret's line. The palette is re-read on every update, so a
-    /// dark/light flip repaints on the next caret move. Tag
-    /// applications sit outside the undo stream, so moving around
-    /// never pollutes undo history.
-    /// Observe selection-bound moves and report the live selection
-    /// sum (#46): the engine sums the answered lines in the selected
-    /// range (dimension-checked, exactly like `total`), and the
-    /// callback receives the formatted value - or None whenever the
-    /// selection collapses below two answered lines.
-    fn wire_selection_sum(page: &Rc<Self>, buffer: &sourceview5::Buffer) {
+    /// Update the selection sum and expression-copy action when either
+    /// selection mark moves.
+    fn wire_selection(page: &Rc<Self>, buffer: &sourceview5::Buffer) {
         let page = Rc::downgrade(page);
         // BOTH marks: keyboard extension and mouse drags move only
         // `insert` (the bound sits at the press anchor); double-click
@@ -531,7 +533,62 @@ impl QuirePage {
             }
             let Some(page) = page.upgrade() else { return };
             page.refresh_selection_sum();
+            page.refresh_copy_expression();
         });
+    }
+
+    fn wire_copy_expression(page: &Rc<Self>) {
+        let action = &page.copy_expression_action;
+        action.set_enabled(false);
+        let weak_page = Rc::downgrade(page);
+        action.connect_activate(move |_, _| {
+            let Some(page) = weak_page.upgrade() else {
+                return;
+            };
+            let source = page
+                .copy_expression
+                .borrow()
+                .as_ref()
+                .and_then(|copy| copy.source.clone());
+            if let Some(source) = source {
+                page.copy_to_clipboard(&source);
+            }
+        });
+        let actions = gio::SimpleActionGroup::new();
+        actions.add_action(action);
+        page.view.insert_action_group("quire", Some(&actions));
+
+        let menu = gio::Menu::new();
+        let item = gio::MenuItem::new(Some("Copy as Expression"), Some("quire.copy-expression"));
+        item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        menu.append_item(&item);
+        page.view.set_extra_menu(Some(&menu));
+    }
+
+    fn refresh_copy_expression(&self) {
+        if self.buffer.has_selection() {
+            self.copy_expression_action.set_enabled(false);
+            return;
+        }
+        let line_index = self.cursor_iter().line() as usize;
+        let available = {
+            let mut cached = self.copy_expression.borrow_mut();
+            if cached
+                .as_ref()
+                .is_none_or(|copy| copy.line_index != line_index)
+            {
+                let source = self
+                    .answers
+                    .borrow()
+                    .lines
+                    .get(line_index)
+                    .and_then(|line| line.outcome.as_ref())
+                    .and_then(quire_eval::Outcome::as_sheet_expression);
+                *cached = Some(CopyExpression { line_index, source });
+            }
+            cached.as_ref().is_some_and(|copy| copy.source.is_some())
+        };
+        self.copy_expression_action.set_enabled(available);
     }
 
     /// Sum the answered lines touched by the selection using the
@@ -1188,9 +1245,11 @@ impl QuirePage {
         let cells = evaluation.cells.clone();
         let error_count = cells.values().filter(|cell| cell.is_error).count();
         self.answers.replace(evaluation);
+        self.copy_expression.replace(None);
         self.apply_error_highlights(&cells);
         self.renderer.set_answers(cells);
         self.refresh_selection_sum();
+        self.refresh_copy_expression();
         (stats, error_count)
     }
 
@@ -1442,6 +1501,54 @@ mod tests {
         assert_eq!(sum.borrow().as_deref(), Some("2500 g"));
         buffer.select_range(&first, &buffer.end_iter());
         assert_eq!(sum.borrow().as_deref(), None);
+        window.close();
+    }
+
+    #[gtk4::test]
+    #[ignore = "requires a GTK display and an isolated clipboard"]
+    fn editor_copy_expression_puts_source_on_the_clipboard() {
+        crate::settings::install();
+        let page = QuirePage::new();
+        page.load("2400\n1 / 3\n3 m / (2 s)^2\n1 / 0\ntoday\n");
+        let window = gtk4::Window::builder().child(&page.view).build();
+        window.present();
+        let buffer = page.buffer();
+        let clipboard = page.view.display().clipboard();
+        let copied = Rc::new(RefCell::new(None));
+
+        for (line, expression) in [
+            (0, "2400"),
+            (1, "0.3333333333333333"),
+            (2, "0.75 * (m * s^(-2))"),
+        ] {
+            buffer.place_cursor(&buffer.iter_at_line(line).unwrap());
+            assert!(page.copy_expression_action.is_enabled());
+            page.view
+                .activate_action("quire.copy-expression", None)
+                .unwrap();
+            clipboard.read_text_async(gio::Cancellable::NONE, {
+                let copied = copied.clone();
+                move |result| {
+                    copied.replace(result.unwrap());
+                }
+            });
+            let context = glib::MainContext::default();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while copied.borrow().is_none() {
+                assert!(Instant::now() < deadline, "clipboard did not return text");
+                context.iteration(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(copied.take().as_deref(), Some(expression));
+        }
+
+        for line in [3, 4] {
+            buffer.place_cursor(&buffer.iter_at_line(line).unwrap());
+            assert!(!page.copy_expression_action.is_enabled());
+        }
+        buffer.select_range(&buffer.start_iter(), &buffer.iter_at_line(1).unwrap());
+        assert!(!page.copy_expression_action.is_enabled());
+        assert_eq!(page.answer_for_line(1).unwrap().text.trim_end(), "2,400");
         window.close();
     }
 

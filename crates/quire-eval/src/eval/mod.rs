@@ -38,6 +38,32 @@ impl Outcome {
             Outcome::Failed(e) => e.kind.to_string(),
         }
     }
+
+    /// A standalone sheet expression that retains the answer's full
+    /// numeric precision and units, if one can be represented.
+    pub fn as_sheet_expression(&self) -> Option<String> {
+        match self {
+            Outcome::Value(value) if value.is_finite() => Some(units::scalar_source(*value)),
+            Outcome::Quantity(value @ UnitValue::Quantity(quantity)) => {
+                let magnitude = quantity.unsafe_value().to_f64();
+                if !magnitude.is_finite() {
+                    return None;
+                }
+                if quantity.unit().is_scalar() {
+                    return Some(units::scalar_source(magnitude));
+                }
+                let expression = units::quantity_sheet_source(value)?;
+                let Outcome::Quantity(UnitValue::Quantity(reparsed)) = evaluate_line(&expression)?
+                else {
+                    return None;
+                };
+                (reparsed.unit() == quantity.unit()
+                    && reparsed.unsafe_value().to_f64().to_bits() == magnitude.to_bits())
+                .then_some(expression)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A stored result: a scalar on the sheet's own engine, or a unit
@@ -2190,6 +2216,30 @@ weigh(2, 2 kg)
             .as_ref()
             .expect("separators ride the unit path");
         assert_eq!(out.render(), "1000 kg");
+    }
+
+    #[test]
+    fn copied_expressions_keep_values_and_units() {
+        for (input, expected) in [
+            ("2400", "2400"),
+            ("1 / 3", "0.3333333333333333"),
+            ("(1 / 3) kg", "0.3333333333333333 * (kg)"),
+            ("3 m / (2 s)^2", "0.75 * (m * s^(-2))"),
+            ("2 / month", "2 * (month^(-1))"),
+        ] {
+            let displayed = evaluate_line(input).unwrap();
+            let expression = displayed.as_sheet_expression().unwrap();
+            assert_eq!(expression, expected);
+            assert_eq!(evaluate_line(&expression), Some(displayed));
+        }
+        for input in ["1 / 0", "today"] {
+            assert!(
+                evaluate_line(input)
+                    .unwrap()
+                    .as_sheet_expression()
+                    .is_none()
+            );
+        }
     }
 
     #[test]

@@ -78,6 +78,9 @@ values `2,400`, `950`, and `3,350` live as you type.
   a `- [ ]` checkbox to tick it
 - Answers align on the decimal point within each heading region, and
   the Outline button lists headings plus every defined name
+- Use **Copy as Expression** in the editor context menu to reuse a
+  scalar or supported quantity at full precision. Ctrl+C with no
+  text selected copies the displayed answer
 - Select text on two or more answered lines to see their
   dimension-checked sum in the header. It updates with the answers
   as you edit

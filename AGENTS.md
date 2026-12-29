@@ -16,151 +16,32 @@ file binding. The binding carries the GIO ETag from the last read or save.
 Saving back to that file passes its ETag to GIO. A conflict leaves the
 buffer and binding intact and points to Save As.
 
-## Where this stands (updated 2026-12-28, v1.11.3)
+## Entry points and current scope
 
-v1.11.0 is the refactor batch (#48, #50): eval.rs split into
-eval/{mod,tags,mixed,bridge,codegen,scalar}.rs (mod.rs holds the
-shared state and the fixed-point loop plus the whole test module),
-`Stmt::FnDef` parameters became `FnParam::Name | Literal(f64)` with
-zero string-to-f64 re-parsing, `is_date_shape` lives in tokens.rs
-and `split_assignment` in parser.rs (lib.rs's is_assignment and the
-bridge's let seeding both ask them), and the empty QuireView
-subclass is gone - the editor is a plain sourceview5::View.
-
-v1.10.0 moves the two dev torture sheets out of the template menu
-(#51): they show only under QUIRE_DEBUG=1, while templates.rs
-menu_templates() filters the menu and the test net keeps running
-the full TEMPLATES list so the gated sheets stay covered.
-
-v1.9.0 amends the Numbers grammar (#47): underscore digit
-separators between digits and 0x/0b literals (parsed through u64;
-a 0x/0b prefix with no readable digits is BadNumber, while a space
-keeps `0 bytes` a plain zero plus a unit - the hex check runs
-BEFORE the decimal scan so hex `e` digits cannot trip the exponent
-refusal). spec.md Numbers amended in the same commit.
-v1.8.0 adds the live selection sum (#46): quire_eval::sum_lines
-(dimension-checked, scalar/quantity like total, None under two
-answered lines or on a mixed-dimension selection) observed through
-selection-bound mark moves and reported to a headerbar subtitle
-label styled in APP_CSS. v1.7.0 adds the caret-focus reference highlight (#45): a pure
-planner (refs::ref_highlight - target lines + referencing token
-spans in CHARS) feeds two TextTags (full-height accent band on
-targets, token tint on referencing spans) refreshed alongside the
-cursor band with a RefHighlight signature memo; colors ride the
-palette accent and flip with apply_theme. The welcome sheet's Line
-references section carries the tour comment.
-v1.6.0 closes the CLI/GUI parity batch: quire-cli reads the offline
-ECB cache, JSON failed lines carry `"error":true`, the CLI gains
---version and `--` handling with honest stdin errors, and the meson
-install and release tarball ship quire-cli beside quire. On the GUI
-side, open/recent/save-as failures report on the title bar, menu
-labels escape GTK mnemonics, Ctrl+C copies answer values without
-alignment padding, and index_sheet indexes function definitions
-while excluding the total/answer keywords.
-v1.5.14 hardens the document lifecycle and desktop integration: the
-currency cache validates fetched XML and writes atomically,
-settings::install precedes every settings::get (startup no longer
-aborts on an uninstalled schema), the file monitor filters events
-and skips its own writes (a save no longer self-reloads; an external
-write still reloads), load() clears per-sheet state, the dark/light
-flip restyles scheme + band + answers through page.apply_theme, the
-app opens command-line files (HANDLES_OPEN + Exec=quire %f) and
-re-activates the single window, and quire.lang styles trailing
-comments, drops +-prose from math lines, and colors &N-led lines.
-v1.5.13 fixes the three GUI input bugs (the Ctrl+click checkbox
-off-by-one, the Ctrl+B hang and word extraction, Tab completion's
-line-start-only rule and trailing-space corruption) by extracting
-the pure cursor, completion, and checkbox-offset helpers into
-GTK-free modules with headless tests (the refs.rs pattern), and
-makes the answers column single-pass with the debug stats sharing
-that evaluation.
-v1.5.12 enforces the per-line step budget (exponential recursion
-fails its own line as "computation budget exceeded" in a fraction of
-a second instead of freezing the app) and makes clause selection
-spec-exact: literal patterns before general clauses, nearest
-definition wins, repeated literal patterns are distinct slots, and
-keyword-named definitions report the keyword. The bridge guard
-follows the same rule.
-v1.5.11 repairs the unit-bridge family: datetimes seed as parseable
-`datetime(...)` calls (stored datetime variables and `&N` refs to
-datetime lines compose), `&N` substitution parenthesizes, skips
-comments, and follows the scalar path's blank default (prose targets
-and cycles stay blank; self-refs report the scalar message in one
-pass), mixed prose lines never grow bridge-error cells and digit-led
-mixed lines carry tags, and bridged functions capture sheet variables
-(callees emit before callers) while literal-pattern clauses compile to
-one guarded definition or refuse the unit path cleanly.
-v1.5.10 repairs the script-test net (a genuine backward reference and
-two-hop chain in line-refs.quire, mixed-line expectations in the
-runner, a Phase 6-9 hostile corpus), stops large finite values
-reading "inf" under an answer-decimals setting or saturating in
-Hex/Bin at and above 2^53, removes the probe11 example and its
-hardcoded
-home path, and reconciles spec/README/AGENTS drift with shipped
-behavior (unit addition keeps the right-hand unit, `5300 g`; datetime
-rendering is the zone abbreviation; the dated-snapshot contract
-matches split_tags; the reference shelf cites only clones still on
-disk).
-v1.5.9 handles CLI stdout errors and reuses the results of one
-evaluation for both CLI output and statistics.
-v1.5.8 rejects non-finite bridge quantities and malformed
-scientific literals before they can affect sheet state.
-v1.5.7 pins vir-gtk 1.5.0. Pressed buttons use the shared raised
-background tone in place of the red flash.
-
-v1.5.6 shipped the audit's third tranche - result
-semantics (an overflowing total fails OutOfRange instead of
-crashing the renderer; tomorrow/yesterday compose inline and the
-mixed skeleton keeps date words around an operator; multi-tag
-totals take the union of the tags' lines; quire-cli --json escapes
-RFC 8259-clean). Before it, v1.5.5: the grammar front-end (the
-`->` arrow token owns its two bytes; unary plus parses, in the
-expression path and the mixed skeleton alike; function parameter
-lists are strict grammar with negative literal patterns). Before
-that, v1.5.4: the first tranche - three fixes in the
-line-reference re-pass machinery (call frames no longer swallow
-the missed-reference set; the fixed-point loop settles on the
-rendered fingerprint alone from pass 1, so cycles stop burning
-the cap; a failed target poisons a bridge ref with its own error
-instead of masking as "no result"). Before that, v1.5.3 and the
-phases it carried: Phases 6-9 are complete, and the full
-Soulver-depth surface is live on the starter page - mixed lines now
-carry units through the engine, so a lab-notebook sentence with one
-number and one unit answers on its own line: arithmetic with implicit multiplication
-(`2pi`, `3(4+5)`; the mixed skeleton parses strict), percents
-including the reverse questions in words, variables, totals, tags,
-mixed lines, functions with recursion and multi-clause matching,
-line references that follow their target lines (the follow-refs
-toggle, default on; GtkTextMark identity plus the pure refs.rs
-convergence module: the fourth attempt, after three cascade-stripped
-ones), dates (jiff-backed), recurring amounts (rate quantities
-through the numbat bridge; `$` is decoration), currency (ECB,
-offline-first; its own spec section since the amendment pass),
-units (numbat embed), Tab completion over sheet and engine names,
-dated snapshots, templates, answer-decimals setting, format cycling,
-hover tooltips, and token-level error highlighting. The app renders
-sheets at 20px JetBrains Mono in Kanagawa Dragon/Lotus through
-vir-gtk, with the custom `quire` language spec, scheme pair,
-renderer-drawn answers column, token-level error underlining, and
-hover tooltips. Packaging: Meson wrapper, desktop file, AppStream
-metainfo, hicolor icons, mime package, tag-gated release CI with
-server-side verbatim notes.
-
-Post-1.0 queue: dates depth, budget/portfolio depth, the Phase 10
-preview gate (recorded default: never), and Brandon's display
-passes - the tour's new sections, the rate cells, and the region
-alignment deserve eyes; they gate polish, not the release. (The
-agent-friendly CLI shipped in v1.4.0 as `quire-cli`.)
+- The desktop app starts in `crates/quire/src/main.rs`. The window
+  owns document commands and the page owns buffer editing, reference
+  marks, evaluation, and answer rendering.
+- `crates/quire-cli/src/main.rs` reads a UTF-8 sheet from a path or
+  stdin and renders it as text or JSON. File operands retain their OS
+  representation through filesystem access.
+- Both frontends use `crates/quire-eval`. Its `eval/mod.rs` owns the
+  fixed-point loop and shared evaluation state. Scalar evaluation,
+  mixed prose, tags, unit routing, and function code generation live
+  in adjacent modules.
+- See [spec.md](spec.md) for behavior, [roadmap.md](roadmap.md) for open
+  work and decisions, and [patchnotes.md](patchnotes.md) for releases.
 
 ## Stack
 
 - Rust 2024 workspace: `crates/quire-eval` (engine with no GTK or
   I/O dependencies), `crates/quire` (GTK4 app), and
-  `crates/quire-cli` (headless CLI).
+  `crates/quire-cli` (headless CLI). The locked workspace requires
+  Rust 1.92 and GTK 4.14. The GTK floor comes from `vir-gtk` enabling
+  `gtk4/v4_14`. Recheck the locked Rust graph and unified GTK
+  features when bumping dependencies, and build on the stated floor.
 - The engine embeds `numbat` (default-features off: no network code,
   no plotly) as the unit layer behind spec.md "Unit expressions".
-  This raises the workspace Rust floor to numbat's 1.88. Bridge
-  facts that bite (crates/quire-eval/src/units.rs):
+  See `crates/quire-eval/src/units.rs` for the bridge implementation.
   - The prelude loads once per process into a thread-local master
     `Context`; every evaluation pass clones it. Never interpret the
     prelude per pass (30-170 ms).
@@ -183,7 +64,7 @@ agent-friendly CLI shipped in v1.4.0 as `quire-cli`.)
   `gtksourceview5-devel` system package; CI's Ubuntu ships
   GtkSourceView 5.12, so NO version-gated features: the v5_16
   feature once red-ran CI).
-- Packaging is Meson wrapping cargo (the house shape): `meson.build`
+- Packaging uses Meson 0.64 or later to wrap Cargo. `meson.build`
   at the root installs the binary, `data/`'s desktop file and
   metainfo, the `data/icons/hicolor` set, `data/mime/quire.xml`, and
   the gschema (compiled at install). `gnome.post_install` skips
@@ -310,12 +191,10 @@ value accumulating under Unreleased.
   token (`->`) must push its own span and advance its own length,
   or the cursor lands mid-character (the v1.5.5 `->€` panic) or
   eats the next identifier (unspaced `->EUR` read `UR`).
-- Function-def param lists are strict grammar (v1.5.5): each
-  comma-separated slot is an Ident or a literal Num, optionally
-  `-`-prefixed, stored as its text (`"-1"`). The old loop
-  `_ => continue`d every unrecognized token, silently corrupting
-  dispatch. Clause-literal binding skips anything that parses as
-  f64 (the old first-char-digit test missed `-1`).
+- Function parameter lists use strict grammar. Each comma-separated
+  slot becomes `FnParam::Name` or `FnParam::Literal(f64)`; literals
+  can carry a leading minus. Clause dispatch matches literal slots
+  by numeric value and binds only the named slots.
 - Unary plus parses at unary minus's precedence, with the same
   depth guard (a `+` chain recurses like a paren chain); the mixed
   skeleton takes both signs, so `+ 2` answers 2 exactly as
@@ -373,10 +252,9 @@ value accumulating under Unreleased.
   each pass seeds the next with its outcomes so forward `&N`
   resolves. Settling compares exact source for quantities and
   rendered strings for other outcomes, including minute-stable
-  datetimes. Pass 0 settles only when
-  nothing answerable was missed (Ctx.saw_unresolved_targets, set
-  exactly where a `&N` misses a target that could still answer -
-  the scalar LineRef None arm and the bridge's no-result site);
+  datetimes. Pass 0 replays if a missed target recorded in
+  `Ctx.saw_unresolved_targets` went on to produce an outcome.
+  That includes answered prose and leaves blank cycles alone.
   every later pass settles on the fingerprint alone (v1.5.4:
   the old `&& !answerable` conjunct kept
   every stable failure pointed at an Expression line burning the
@@ -403,10 +281,6 @@ value accumulating under Unreleased.
   bridge-known names - the parse-failed route alone no longer
   reaches every unit line. Honest near-miss errors therefore
   surface from the first unknown name, not the parser.
-- Every landed chunk updates the docs (see "Docs flow"): patchnotes
-  bullet, roadmap ticks, spec on semantics, README on user-facing
-  reality, this file on agent-facing reality. All five were current
-  as of 2026-12-18.
 
 ## House rules that bite here
 

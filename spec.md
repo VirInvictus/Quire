@@ -133,8 +133,6 @@ sections).
   like any other. Known sharp edge: a sheet variable named after a
   unit-engine builtin (say `pi`) fails on the unit path with a clash
   error.
-- **Toolchain.** The numbat dependency raises the workspace floor
-  from Rust 1.85 to numbat's 1.88.
 
 ## Dates (Phase 6)
 
@@ -234,8 +232,9 @@ line, above or below.
   there: evaluation re-passes the whole sheet (seeding each pass
   with the last one's results, up to a small cap), so a forward
   reference fills in from below and a chain of them resolves one
-  link per pass. A reference whose target never produces a result
-  (prose, a heading, an empty line) stays blank, and a circular
+  link per pass. Prose lines that evaluate to an answer can be
+  targets too. A reference whose target never produces a result
+  (unanswered prose, a heading, an empty line) stays blank, and a circular
   chain never ignites: it stays blank too. Passes stop as soon as
   the answers settle. Quantities compare at full precision and
   datetimes compare by their minute-stable display. Every other piece of
@@ -558,12 +557,14 @@ answers column is the value column; the comments are the notes.
   agents. `--stats` writes pass counts from that evaluation to
   stderr, and JSON failed lines carry an `"error":true` flag so
   scripts never string-match error text. The CLI seeds rates from
-  the app's offline ECB cache when present, never the network. A
+  the app's offline ECB cache when present, never the network. Sheet
+  contents must be UTF-8 even when a Linux filename contains other bytes. A
   closed stdout pipe exits quietly with status 0. Other stdout
   errors write a diagnostic to stderr and exit 1.
-- **Toolchain.** Rust 2024 (floor 1.88); `gtk4` 0.11 and `sourceview5`
-  0.11 from Phase 2; plain GTK4, no libadwaita, styled through
-  `vir-gtk` with the house Kanagawa Dragon palette. `numbat`
+- **Toolchain.** Rust 2024 (workspace floor 1.92), GTK 4.14+,
+  GtkSourceView 5, and Meson 0.64+ for the desktop install.
+  The GUI uses `gtk4` 0.11 and `sourceview5` 0.11, with
+  `vir-gtk` providing the Kanagawa Dragon palette. `numbat`
   (default features off) is the unit engine; `attohttpc` (rustls,
   the same client numbat's own fetch uses) backs the ECB currency
   fetch.

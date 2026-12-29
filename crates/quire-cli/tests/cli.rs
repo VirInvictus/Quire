@@ -3,6 +3,22 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
+struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("quire-cli-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).expect("create scratch directory");
+        Self(dir)
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 fn run(args: &[&str], input: &str, stdout: Stdio) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_quire-cli"))
         .args(args)
@@ -46,14 +62,7 @@ fn stats_preserve_stdout_and_report_forward_reference_passes() {
 
 #[test]
 fn explicit_currency_requires_rates_even_when_prose_can_answer() {
-    struct Cache(PathBuf);
-    impl Drop for Cache {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let cache = Cache(std::env::temp_dir().join(format!("quire-cli-ecb-{}", std::process::id())));
-    fs::create_dir(&cache.0).unwrap();
+    let cache = ScratchDir::new("ecb");
     let sheet = cache.0.join("currency.quire");
     fs::write(
         &sheet,
@@ -133,6 +142,36 @@ fn explicit_currency_requires_rates_even_when_prose_can_answer() {
         seeded.contains(r#""raw":"50 USD -> EUR","answer":"40 €"}"#),
         "{seeded}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn accepts_non_utf8_filenames() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let scratch = ScratchDir::new("filename");
+    for (name, end_of_options) in [
+        (&b"sheet-\xff.quire"[..], false),
+        (&b"-sheet-\xff.quire"[..], true),
+    ] {
+        let name = OsStr::from_bytes(name);
+        fs::write(scratch.0.join(name), "2 + 2\n").expect("write sheet");
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_quire-cli"));
+        cli.current_dir(&scratch.0)
+            .env("XDG_CACHE_HOME", &scratch.0)
+            .arg("--json");
+        if end_of_options {
+            cli.arg("--");
+        }
+        let output = cli.arg(name).output().expect("run quire-cli");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            output.stdout,
+            b"{\"lines\":[{\"n\":1,\"raw\":\"2 + 2\",\"answer\":\"4\"}]}\n"
+        );
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
 }
 
 #[cfg(unix)]

@@ -161,11 +161,9 @@ pub(crate) struct Ctx {
     pub(crate) watch: Option<usize>,
     pub(crate) explain_steps: Vec<String>,
     /// The &N line numbers that missed their targets this pass; the
-    /// pass loop cross-checks them against the line kinds, because a
-    /// target that can never answer (prose, beyond the sheet) must
-    /// not trigger re-passes. Empty on a settled pass - the only
-    /// event that can make a re-pass differ (spec.md "Line
-    /// references": fixed-point evaluation).
+    /// first pass replays if any of these targets produced an outcome
+    /// after the miss. Targets that stayed blank give a replay nothing
+    /// new to seed (spec.md "Line references").
     pub(crate) saw_unresolved_targets: std::collections::HashSet<u32>,
 }
 
@@ -291,20 +289,12 @@ fn evaluate_inner(
                 })
             })
             .collect();
-        // one-pass fast path: a pass is only worth repeating when one
-        // of its missed targets could still answer (an Expression or
-        // Reference line); a target that is prose, a heading, or past
-        // the end of the sheet can never make a later pass differ
-        let answerable = ctx.saw_unresolved_targets.iter().any(|n| {
-            matches!(
-                lines.get(n.wrapping_sub(1) as usize).map(|l| l.kind),
-                Some(LineKind::Expression) | Some(LineKind::Reference)
-            )
-        });
-        // Use answerability only on pass 0. Later passes compare with
-        // the previous result so stable blanks and errors settle too.
         let settled = if pass == 0 {
-            !answerable
+            // Replay only if a missed target supplied a result later in
+            // this pass. This includes mixed prose and leaves cycles blank.
+            !ctx.saw_unresolved_targets
+                .iter()
+                .any(|&target| ctx.outcomes.contains_key(&(target as usize)))
         } else {
             prev.as_deref() == Some(&fingerprint[..])
         };
@@ -1309,6 +1299,26 @@ loop(1)
             lines[1].outcome.as_ref().map(|o| o.render()),
             Some("10".to_string())
         );
+    }
+
+    #[test]
+    fn forward_references_to_answered_prose_resolve() {
+        for (sheet, expected) in [
+            ("&2 * 2\nI bought 4 apples\n", "8"),
+            ("&2 * 2 -> g\nThe bag weighs 4 kg\n", "8000 g"),
+        ] {
+            let (lines, stats) = evaluate_sheet_stats(sheet);
+            assert_eq!(
+                lines[0].outcome.as_ref().map(Outcome::render).as_deref(),
+                Some(expected),
+                "{sheet}"
+            );
+            assert_eq!(stats.passes, 3, "{sheet}");
+        }
+
+        let (lines, stats) = evaluate_sheet_stats("&2 * 2\nI bought apples\n");
+        assert!(lines[0].outcome.is_none());
+        assert_eq!(stats.passes, 1);
     }
 
     #[test]

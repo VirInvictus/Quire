@@ -2,8 +2,9 @@
 //! the work; this binary only routes a file (or stdin) and picks the
 //! output shape.
 
+use std::ffi::OsString;
 use std::io::{self, ErrorKind, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: quire-cli [--json] [--stats] [--version] [file]\n \
 reads a .quire sheet (or any text file; `-` or no file means stdin)\n \
@@ -15,32 +16,35 @@ fn main() {
     let mut json = false;
     let mut stats = false;
     let mut end_of_opts = false;
-    let mut file: Option<String> = None;
-    for arg in std::env::args().skip(1) {
+    let mut file = None;
+    for arg in std::env::args_os().skip(1) {
         if !end_of_opts {
-            match arg.as_str() {
-                "--json" => {
+            match arg.as_encoded_bytes() {
+                b"--json" => {
                     json = true;
                     continue;
                 }
-                "--stats" => {
+                b"--stats" => {
                     stats = true;
                     continue;
                 }
-                "-h" | "--help" => {
+                b"-h" | b"--help" => {
                     write_stdout(USAGE);
                     return;
                 }
-                "-V" | "--version" => {
+                b"-V" | b"--version" => {
                     write_stdout(&format!("quire-cli {}\n", env!("CARGO_PKG_VERSION")));
                     return;
                 }
-                "--" => {
+                b"--" => {
                     end_of_opts = true;
                     continue;
                 }
-                _ if arg.starts_with('-') && arg != "-" => {
-                    eprintln!("quire-cli: unknown argument {arg}\n{USAGE}");
+                [b'-', _, ..] => {
+                    eprintln!(
+                        "quire-cli: unknown argument {}\n{USAGE}",
+                        arg.to_string_lossy()
+                    );
                     std::process::exit(2);
                 }
                 _ => {}
@@ -51,13 +55,14 @@ fn main() {
         // caller exits on - take_file itself stays unwindable for the
         // test
         if let Err(arg) = take_file(&mut file, arg) {
-            eprintln!("quire-cli: unexpected argument {arg}");
+            eprintln!("quire-cli: unexpected argument {}", arg.to_string_lossy());
             std::process::exit(2);
         }
     }
     seed_rates_from_cache();
-    let text = match file.as_deref() {
-        None | Some("-") => {
+    let input_path = file.as_deref().filter(|path| *path != "-").map(Path::new);
+    let text = match input_path {
+        None => {
             let mut buf = String::new();
             if let Err(e) = io::stdin().read_to_string(&mut buf) {
                 if e.kind() == ErrorKind::InvalidData {
@@ -70,7 +75,7 @@ fn main() {
             buf
         }
         Some(path) => std::fs::read_to_string(path).unwrap_or_else(|e| {
-            eprintln!("quire-cli: {path}: {e}");
+            eprintln!("quire-cli: {}: {e}", path.display());
             std::process::exit(2);
         }),
     };
@@ -98,7 +103,7 @@ fn main() {
 /// Take the sheet operand, or report the surplus one: the error
 /// returns to the caller for the exit, so the helper stays testable
 /// in-process (`std::process::exit` cannot be unwound).
-fn take_file(file: &mut Option<String>, arg: String) -> Result<(), String> {
+fn take_file(file: &mut Option<OsString>, arg: OsString) -> Result<(), OsString> {
     if file.is_none() {
         *file = Some(arg);
         Ok(())
@@ -146,19 +151,17 @@ fn write_stdout(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::take_file;
+    use std::ffi::OsStr;
 
     #[test]
     fn take_file_takes_the_first_and_rejects_the_rest() {
         let mut file = None;
-        take_file(&mut file, "sheet.quire".to_string()).unwrap();
-        assert_eq!(file.as_deref(), Some("sheet.quire"));
+        take_file(&mut file, "sheet.quire".into()).unwrap();
+        assert_eq!(file.as_deref(), Some(OsStr::new("sheet.quire")));
         // one sheet per run: the surplus operand comes back as the
         // error the caller exits on
-        assert_eq!(
-            take_file(&mut file, "second".to_string()).unwrap_err(),
-            "second"
-        );
+        assert_eq!(take_file(&mut file, "second".into()).unwrap_err(), "second");
         // the first operand survives the rejection
-        assert_eq!(file.as_deref(), Some("sheet.quire"));
+        assert_eq!(file.as_deref(), Some(OsStr::new("sheet.quire")));
     }
 }

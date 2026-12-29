@@ -61,28 +61,6 @@ with every Soulver edge case.
 | 8 | Sheet-wide tags, recurring amounts, definition-sheet workflow, and result formatting |
 | 9 | Offline budget and portfolio primitives, with budget, portfolio, trip, and science templates |
 
-## Release milestones
-
-- **v0.1.0:** First tagged release with a built tarball.
-- **v1.0.0:** Completed the Phase 6 to 9 baseline.
-- **v1.1.0 to v1.2.0:** Added stress sheets and brought unit-aware calculations to mixed prose lines.
-- **v1.3.0 to v1.3.1:** Added forward-reference passes and follow-up fixes.
-- **v1.4.0:** Added the cursor-line band and `quire-cli`.
-- **v1.5.0 to v1.5.3:** Added evaluation stats, diagnostics, and mortgage and freelance templates, then polished the tour.
-- **v1.5.4 to v1.5.6:** Hardened reference passes, grammar, and result semantics.
-- **v1.5.7 to v1.5.9:** Updated GTK styling, rejected invalid numeric results, and hardened CLI output and stats.
-- **v1.5.10 to v1.5.12:** Repaired the script-test net and large-value rendering, repaired the unit-bridge family (datetimes, line references, mixed lines, bridged functions), and enforced the step budget and spec-exact clause selection.
-- **v1.5.13 to v1.5.14:** Repaired the editor's input handlers over pure cursor helpers, hardened the document lifecycle and desktop integration, and validated the currency cache path.
-- **v1.6.0:** Shipped quire-cli beside the app in installs and tarballs, with offline currency parity and a JSON error flag; surfaced editor I/O errors and indexed function definitions.
-- **v1.7.0:** Added the caret-focus reference highlight: the caret's line bands its &N targets and a referenced line tints the tokens pointing at it.
-- **v1.8.0:** Added the live selection sum: two or more selected answers show their dimension-checked sum in the header.
-- **v1.9.0:** Amended the Numbers grammar: underscore separators and hex/binary literals parse on both engine paths.
-- **v1.10.0:** The two dev torture sheets left the template menu; they show under QUIRE_DEBUG=1.
-- **v1.11.0:** Refactor batch: eval.rs split into submodules, typed FnParam parameters, shared date/assignment helpers, QuireView removed.
-- **v1.11.1 (2026-12-28):** Added save conflict protection and strict UTF-8 validation on open and reload.
-- **v1.11.2 (2026-12-28):** Preserved quantity precision in calculations and reported unavailable exchange rates.
-- **v1.11.3 (2026-12-28):** Grouped automatic line reference renumbering with the edit in undo history.
-
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 
 Recorded so future sessions do not re-litigate: smart punctuation and

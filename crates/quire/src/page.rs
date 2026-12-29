@@ -166,7 +166,7 @@ pub struct QuirePage {
     /// referenced line, keyed by label (the digits displayed). The
     /// bool is the clamped flag (a forward reference waiting for its
     /// line; see refs.rs). Marks ride every edit inside the buffer's
-    /// btree; the idle pass reads them and renumbers what drifted.
+    /// btree; the end of each user edit renumbers what drifted.
     ref_marks: RefCell<std::collections::HashMap<u32, (gtk4::TextMark, bool)>>,
     /// the evaluation handler id, blocked while the renumber splices
     /// apply so the pipeline never sees its own output
@@ -234,6 +234,7 @@ impl QuirePage {
             error_signature: RefCell::new(Vec::new()),
         });
         Self::wire_evaluation(&page, &buffer);
+        Self::wire_reference_edits(&page);
         Self::wire_answer_tooltips(&page);
         Self::wire_selection_sum(&page, &buffer);
         // one delayed repaint: on a very first run the fonts were
@@ -845,15 +846,8 @@ impl QuirePage {
         }
     }
 
-    /// Re-evaluate the whole sheet on change, coalesced to the next
-    /// idle turn (the spec's debounce; whole-sheet evaluation is O(n)
-    /// on tiny sheets, so one deferred pass per burst is plenty).
-    /// With follow-refs on, the same pass first converges the `&N`
-    /// tokens against the mark table (refs.rs): the renumber splices
-    /// run with this handler blocked inside an irreversible action,
-    /// so the pipeline never reads its own output and the rewrite is
-    /// not an undo unit - the two properties every earlier attempt
-    /// lacked (the history is in refs.rs).
+    /// Re-evaluate the whole sheet on the next GTK frame, once per
+    /// burst of changes.
     fn wire_evaluation(page: &Rc<Self>, buffer: &sourceview5::Buffer) {
         // the cursor-line band rides the same buffer lifecycle: wired
         // here so it can never be forgotten when evaluation is wired
@@ -887,11 +881,6 @@ impl QuirePage {
                 let Some(page) = page.upgrade() else {
                     return glib::ControlFlow::Break;
                 };
-                if crate::settings::follow_refs() {
-                    page.converge_refs_step();
-                } else if !page.ref_marks.borrow().is_empty() {
-                    page.drop_ref_marks();
-                }
                 let text = page
                     .buffer
                     .text(&page.buffer.start_iter(), &page.buffer.end_iter(), true)
@@ -930,11 +919,40 @@ impl QuirePage {
         *page.changed_handler.borrow_mut() = Some(handler);
     }
 
-    /// One convergence pass for the self-updating refs: read the
-    /// mark table, renumber the drifted `&N` digits, and report
-    /// whether the text changed (the caller evaluates the final
-    /// text in the same pass).
-    fn converge_refs_step(&self) -> bool {
+    fn wire_reference_edits(page: &Rc<Self>) {
+        let weak = Rc::downgrade(page);
+        page.buffer.connect_end_user_action(move |_| {
+            let Some(page) = weak.upgrade() else { return };
+            if page.loading.get() {
+                return;
+            }
+            // This handler runs before GTK closes the undo group.
+            // Generated digit splices belong to the edit that moved
+            // the targets, so undo and redo replay them together.
+            if crate::settings::follow_refs() {
+                page.converge_refs_step();
+            } else {
+                page.drop_ref_marks();
+            }
+        });
+        for signal in ["undo", "redo"] {
+            let weak = Rc::downgrade(page);
+            page.buffer.connect_local(signal, true, move |_| {
+                if let Some(page) = weak.upgrade() {
+                    let text =
+                        page.buffer
+                            .text(&page.buffer.start_iter(), &page.buffer.end_iter(), true);
+                    // GTK has already restored coherent text and labels.
+                    // Re-anchor the marks for the next structural edit.
+                    page.rebuild_ref_marks(&text);
+                }
+                None
+            });
+        }
+    }
+
+    /// Renumber references whose target marks moved during the edit.
+    fn converge_refs_step(&self) {
         let text = self
             .buffer
             .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true)
@@ -954,17 +972,15 @@ impl QuirePage {
             .collect();
         drop(table);
         let plan = crate::refs::converge(&text, &marks, &positions);
-        if !plan.has_work() {
-            return false;
+        if plan.has_work() {
+            self.apply_ref_plan(&plan, line_count);
         }
-        self.apply_ref_plan(&plan, line_count);
-        !plan.edits.is_empty()
     }
 
     /// Apply a convergence plan: the table changes first (drops free
     /// labels, relabels move, creations anchor), then the digit
-    /// splices land in ONE batched pass with the evaluation handler
-    /// blocked and inside an irreversible action.
+    /// splices land in one batch with the evaluation handler
+    /// blocked. The edit's GTK undo group is still open.
     fn apply_ref_plan(&self, plan: &crate::refs::Converge, line_count: u32) {
         for label in &plan.drop {
             if let Some((mark, _)) = self.ref_marks.borrow_mut().remove(label) {
@@ -998,7 +1014,7 @@ impl QuirePage {
         if plan.edits.is_empty() {
             return;
         }
-        let Some(guard) = RefSpliceGuard::new(self) else {
+        let Some(_guard) = RefSpliceGuard::new(self) else {
             return;
         };
         for edit in &plan.edits {
@@ -1016,7 +1032,6 @@ impl QuirePage {
             self.buffer.delete(&mut start, &mut end);
             self.buffer.insert(&mut start, &edit.digits);
         }
-        drop(guard);
     }
 
     /// Load/reload: refs read as authored. The old mark set dies
@@ -1254,9 +1269,8 @@ fn read_sheet(file: &gio::File) -> Result<(String, BoundFile), String> {
     ))
 }
 
-/// Blocks the evaluation handler and opens an irreversible action
-/// around the renumber splices; both restored on drop, so a panic
-/// mid-splice cannot leave the sheet blocked forever.
+/// Suppresses additional evaluation requests during the renumber
+/// splices. The change from the user edit has already queued one.
 struct RefSpliceGuard<'a> {
     page: &'a QuirePage,
 }
@@ -1268,14 +1282,12 @@ impl<'a> RefSpliceGuard<'a> {
             let handler = borrowed.as_ref()?;
             page.buffer.block_signal(handler);
         }
-        page.buffer.begin_irreversible_action();
         Some(Self { page })
     }
 }
 
 impl Drop for RefSpliceGuard<'_> {
     fn drop(&mut self) {
-        self.page.buffer.end_irreversible_action();
         if let Some(handler) = self.page.changed_handler.borrow().as_ref() {
             self.page.buffer.unblock_signal(handler);
         }
@@ -1292,10 +1304,9 @@ mod tests {
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-    #[test]
+    #[gtk4::test]
     #[ignore = "requires a GTK display and an isolated GSettings profile"]
     fn document_open_reload_and_save_preserve_both_copies() {
-        gtk4::init().unwrap();
         crate::settings::install();
         struct TempDir(PathBuf);
         impl Drop for TempDir {
@@ -1379,6 +1390,62 @@ mod tests {
         );
         assert!(!copy.exists());
         assert!(page.is_modified());
+    }
+
+    #[gtk4::test]
+    #[ignore = "requires a GTK display and an isolated GSettings profile"]
+    fn editor_undo_and_redo_include_automatic_reference_renumbering() {
+        crate::settings::install();
+        let page = QuirePage::new();
+        let buffer = page.buffer();
+        assert!(crate::settings::follow_refs());
+        let initial = "// Comments can move too\n3\n4\n&2\n";
+        page.load(initial);
+        let window = gtk4::Window::builder().child(&page.view).build();
+        window.present();
+        let text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        let insert = |at: gtk4::TextIter, text: &str| {
+            buffer.place_cursor(&at);
+            page.view.emit_by_name::<()>("insert-at-cursor", &[&text]);
+        };
+        let wait_for = |expected: &str| {
+            let context = glib::MainContext::default();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while text() != expected {
+                assert!(
+                    Instant::now() < deadline,
+                    "expected {expected:?}, got {:?}",
+                    text()
+                );
+                context.iteration(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+
+        insert(buffer.end_iter(), "7\n");
+        let after_first_edit = "// Comments can move too\n3\n4\n&2\n7\n";
+        assert_eq!(text(), after_first_edit);
+        insert(buffer.start_iter(), "\n");
+        let renumbered = "\n// Comments can move too\n3\n4\n&3\n7\n";
+        wait_for(renumbered);
+        assert!(buffer.can_undo(), "renumbering must keep the undo history");
+
+        buffer.undo();
+        assert_eq!(text(), after_first_edit);
+        assert!(buffer.can_undo());
+        buffer.redo();
+        assert_eq!(text(), renumbered);
+        buffer.undo();
+        buffer.undo();
+        assert_eq!(text(), initial);
+        buffer.redo();
+        buffer.redo();
+        assert_eq!(text(), renumbered);
+
+        insert(buffer.iter_at_line(2).unwrap(), "\n");
+        wait_for("\n// Comments can move too\n\n3\n4\n&4\n7\n");
+        assert!(buffer.can_undo());
+        window.close();
     }
 
     /// The tour must evaluate clean: an error cell on the starter

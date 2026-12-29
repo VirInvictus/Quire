@@ -81,6 +81,7 @@ with every Soulver edge case.
 - **v1.11.0:** Refactor batch: eval.rs split into submodules, typed FnParam parameters, shared date/assignment helpers, QuireView removed.
 - **v1.11.1 (2026-12-28):** Added save conflict protection and strict UTF-8 validation on open and reload.
 - **v1.11.2 (2026-12-28):** Preserved quantity precision in calculations and reported unavailable exchange rates.
+- **v1.11.3 (2026-12-28):** Grouped automatic line reference renumbering with the edit in undo history.
 
 ## Deliberately skipped (markdown-app research, 2026-10-05)
 

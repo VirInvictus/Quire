@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v1.11.3 (2026-12-28): Keep reference renumbering in undo history
+
+- Fixed (#74): automatic line reference renumbering stays with the edit
+  that moved the targets. Undo and redo restore both together and retain
+  earlier editor history.
+
 ## v1.11.2 (2026-12-28): Preserve quantity precision and reject missing currency rates
 
 - Fixed (#71): quantity variables, line references, and totals, including

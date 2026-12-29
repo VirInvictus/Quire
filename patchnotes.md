@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v1.11.4 (2026-12-29): Fix forward references and CLI paths, and verify build requirements
+
+- Fixed (#69): a forward reference can use the answer from a later prose line.
+- Fixed (#70): quire-cli opens Linux paths that contain non-UTF-8 bytes.
+  The sheet itself still requires UTF-8.
+- Fixed (#73, #79): documented Rust 1.92, GTK 4.14, and Meson 0.64 as
+  the build minimums and aligned the Meson manifest with the install hooks.
+- Changed (#78): kept the release chronology in patchnotes and focused
+  the roadmap and agent guide on planning and current behavior.
+
 ## v1.11.3 (2026-12-28): Keep reference renumbering in undo history
 
 - Fixed (#74): automatic line reference renumbering stays with the edit

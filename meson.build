@@ -20,7 +20,7 @@ project(
   # Single source of truth - the VERSION file (matched by the
   # workspace Cargo.toml per the release discipline).
   version: files('VERSION'),
-  meson_version: '>= 0.59.0',
+  meson_version: '>= 0.64.0',
   license: 'MIT',
 )
 

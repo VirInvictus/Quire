@@ -114,7 +114,7 @@ toward budget and portfolio depth.
 
 ## Building
 
-Rust 1.88+ and the GTK 4 + GtkSourceView 5 development packages
+Rust 1.92+ and the GTK 4.14+ and GtkSourceView 5 development packages
 (`gtk4-devel` and `gtksourceview5-devel` on Fedora,
 `libgtk-4-dev` and `libgtksourceview-5-dev` on Debian/Ubuntu).
 
@@ -134,7 +134,7 @@ string-match error text; currency sheets read the same offline
 cache the GUI keeps. The Meson install (and the release tarball)
 ships `quire-cli` beside `quire`.
 
-Or the full desktop install through Meson, which puts the binary,
+Or the full desktop install through Meson 0.64+, which puts the binaries,
 desktop entry, icons, `.quire` mime type, and GSettings schema in
 the usual system places:
 

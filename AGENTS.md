@@ -44,6 +44,11 @@ buffer and binding intact and points to Save As.
 - The engine embeds `numbat` (default-features off: no network code,
   no plotly) as the unit layer behind spec.md "Unit expressions".
   See `crates/quire-eval/src/units.rs` for the bridge implementation.
+  - The GUI seeds the rates cache at startup. The GUI and CLI use the
+    same locked `numbat-exchange-rates` parser to validate snapshots.
+    A background refresh updates only the file for the next launch.
+    The first offline currency read fixes numbat's rate state for
+    the process, so Quire guards cold reads and setters together.
   - The prelude loads once per process into a thread-local master
     `Context`; every evaluation pass clones it. Never interpret the
     prelude per pass (30-170 ms).

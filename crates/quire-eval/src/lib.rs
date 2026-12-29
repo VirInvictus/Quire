@@ -21,7 +21,9 @@ pub use eval::{
 pub use format::{format_number, format_number_with};
 pub use parser::{Expr, FnParam, Stmt, parse, parse_strict};
 pub use tokens::{Tok, tokenize};
-pub use units::{completion_names, render, set_exchange_rates, use_test_rates};
+pub use units::{
+    completion_names, is_valid_exchange_rate_snapshot, render, set_exchange_rates, use_test_rates,
+};
 
 use std::fmt;
 

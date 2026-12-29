@@ -9,6 +9,7 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 
+use crate::currency;
 use crate::page::QuirePage;
 use crate::settings;
 
@@ -67,6 +68,13 @@ impl QuireWindow {
         let title_stack = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         title_stack.append(&title);
         title_stack.append(&sum_label);
+        let refresh_status = gtk4::Label::new(None);
+        refresh_status.add_css_class("dim-label");
+        refresh_status.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        refresh_status.set_max_width_chars(60);
+        refresh_status.set_visible(false);
+        title_stack.append(&refresh_status);
+        window.add_action(&currency_refresh_action(&refresh_status, currency::refresh));
         let header = gtk4::HeaderBar::new();
         header.set_title_widget(Some(&title_stack));
         header.set_show_title_buttons(true);
@@ -213,14 +221,6 @@ impl QuireWindow {
         let save_as_action = gio::SimpleAction::new("save-as", None);
         save_as_action.connect_activate(move |_, _| win.action_save_as());
         self.window.add_action(&save_as_action);
-
-        // fire-and-forget ECB refresh: lands in the cache, applies
-        // to currency lines from the next launch (set-once engine)
-        let refresh_action = gio::SimpleAction::new("refresh-currency", None);
-        refresh_action.connect_activate(move |_, _| {
-            crate::currency::spawn_fetch();
-        });
-        self.window.add_action(&refresh_action);
 
         // stateful answer-decimals radio: the cap as its string state
         // (-1 = full); a change persists and repaints the sheet
@@ -636,6 +636,40 @@ impl QuireWindow {
     }
 }
 
+fn currency_refresh_action(
+    status: &gtk4::Label,
+    refresh: impl Fn() -> Result<(), currency::RefreshFailure> + Clone + Send + 'static,
+) -> gio::SimpleAction {
+    let action = gio::SimpleAction::new("refresh-currency", None);
+    let status = status.downgrade();
+    action.connect_activate(move |action, _| {
+        let Some(label) = status.upgrade() else {
+            return;
+        };
+        action.set_enabled(false);
+        label.set_text("Refreshing currency rates…");
+        label.set_tooltip_text(None);
+        label.set_visible(true);
+
+        let action = action.downgrade();
+        let status = status.clone();
+        let job = gio::spawn_blocking(refresh.clone());
+        glib::MainContext::default().spawn_local(async move {
+            let message = match job.await {
+                Ok(Ok(())) => "Currency rates saved. Restart Quire to use them.".to_string(),
+                Ok(Err(failure)) => failure.message(),
+                Err(_) => "The currency refresh did not finish.".to_string(),
+            };
+            if let (Some(action), Some(label)) = (action.upgrade(), status.upgrade()) {
+                label.set_text(&message);
+                label.set_tooltip_text(Some(&message));
+                action.set_enabled(true);
+            }
+        });
+    });
+    action
+}
+
 /// Save As's proposed filename: `.quire` appends only when the
 /// display name carries no extension, so an already-saved sheet does
 /// not propose `budget.quire.quire`.
@@ -657,7 +691,56 @@ fn escape_menu_label(label: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_menu_label as esc, save_as_initial_name as initial};
+    use super::{
+        currency_refresh_action, escape_menu_label as esc, save_as_initial_name as initial,
+    };
+    use crate::currency::{RefreshError, RefreshFailure};
+    use gtk4::{gio, glib, prelude::*};
+    use std::time::{Duration, Instant};
+
+    #[gtk4::test]
+    #[ignore = "requires a GTK display and an isolated GSettings profile"]
+    fn manual_refresh_shows_progress_and_the_worker_outcome() {
+        for (outcome, message) in [
+            (Ok(()), "Currency rates saved. Restart Quire to use them."),
+            (
+                Err(RefreshFailure {
+                    error: RefreshError::Download,
+                    cache_available: true,
+                }),
+                "Could not download currency rates. The previous cache is still available.",
+            ),
+            (
+                Err(RefreshFailure {
+                    error: RefreshError::CacheWrite,
+                    cache_available: true,
+                }),
+                "Could not save the currency rates. The previous cache is still available.",
+            ),
+        ] {
+            let label = gtk4::Label::new(None);
+            label.set_visible(false);
+            let action = currency_refresh_action(&label, move || outcome);
+            let actions = gio::SimpleActionGroup::new();
+            actions.add_action(&action);
+            label.insert_action_group("win", Some(&actions));
+
+            assert!(!label.is_visible());
+            label.activate_action("win.refresh-currency", None).unwrap();
+            assert!(label.is_visible());
+            assert_eq!(label.text(), "Refreshing currency rates…");
+            assert!(!action.is_enabled());
+
+            let context = glib::MainContext::default();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !action.is_enabled() {
+                assert!(Instant::now() < deadline, "refresh did not settle");
+                context.iteration(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(label.text(), message);
+        }
+    }
 
     #[test]
     fn save_as_proposes_the_name_without_doubling_the_extension() {

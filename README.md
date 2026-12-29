@@ -63,7 +63,8 @@ values `2,400`, `950`, and `3,350` live as you type.
   `$` before a number is decoration
 - Currency conversion (offline-first): `50 USD -> EUR` against cached
   ECB daily rates. Currency expressions report an error when a needed
-  rate is unavailable
+  rate is unavailable. **Refresh currency rates** shows the outcome
+  and saves valid snapshots for the next launch
 - Hand-typed price snapshots with dates (`aapl = 10 * 190 @
   2026-10-06`); portfolio, budget (with budget-vs-actual variance),
   trip, a mortgage walkthrough whose summary cites its own

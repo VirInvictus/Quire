@@ -513,6 +513,13 @@ their implied dot sits where the region's fractional dots are, and
 the column's right alignment lines every dot in the region up.
 Quantities, errors, hex and bin keep their own shapes.
 
+With no text selected, Ctrl+C copies the displayed answer at the
+caret. The editor context menu offers **Copy as Expression** for
+scalar and quantity answers that Quire can read back at full
+precision. It keeps the units and uses plain sheet syntax so the result
+can be pasted into another calculation. Failed answers and values
+without a verified expression have no expression-copy action.
+
 Selecting text from two or more answered lines shows their
 dimension-checked sum in the header. A selection that ends at the
 start of the next line excludes that line. The header uses the same

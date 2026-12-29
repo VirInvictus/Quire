@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v1.13.0 (2026-12-29): Copy answers as reusable sheet expressions
+
+- Added (#80): the editor context menu can copy supported scalar and
+  quantity answers as sheet syntax, preserving their stored precision
+  and units. Ctrl+C still copies the displayed answer when there is
+  no text selection.
+
 ## v1.12.0 (2026-12-29): Preserve the offline currency cache and report refresh results
 
 - Added (#77): the manual currency refresh shows progress and reports

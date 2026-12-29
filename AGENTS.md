@@ -23,6 +23,9 @@ buffer and binding intact and points to Save As.
   marks, evaluation, and answer rendering.
 - The answers column and selection sum share one evaluation. Selection
   changes sum the stored outcomes using ordered, exclusive GTK bounds.
+- Copy as Expression reads the stored outcome instead of the formatted
+  cell. It checks that quantity expressions recover the stored units
+  and magnitude before offering them in the editor menu.
 - `crates/quire-cli/src/main.rs` reads a UTF-8 sheet from a path or
   stdin and renders it as text or JSON. File operands retain their OS
   representation through filesystem access.

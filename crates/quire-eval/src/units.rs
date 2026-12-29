@@ -289,6 +289,35 @@ pub fn value_source(v: &Value) -> String {
     }
 }
 
+/// The editor grammar uses ordinary operators for unit products and
+/// exponents. Use the stored unit factors so display glyphs such as
+/// superscript minus do not get into a reusable sheet expression.
+pub(crate) fn quantity_sheet_source(value: &Value) -> Option<String> {
+    let Value::Quantity(quantity) = value else {
+        return None;
+    };
+    let factors = quantity
+        .unit()
+        .iter()
+        .map(|factor| {
+            let unit = &factor.unit_id.canonical_name;
+            let prefix = if unit.accepts_prefix.short {
+                factor.prefix.as_string_short()
+            } else {
+                factor.prefix.as_string_long()
+            };
+            if factor.exponent == 1.into() {
+                format!("{prefix}{}", unit.name)
+            } else {
+                format!("{prefix}{}^({})", unit.name, factor.exponent)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" * ");
+    let magnitude = scalar_source(quantity.unsafe_value().to_f64());
+    Some(format!("{magnitude} * ({factors})"))
+}
+
 /// Rewrite the engine's numerator-less rate display (`1200
 /// month⁻¹`) into the sheet's slash form (`1200 /month`). Compound
 /// units, money rates (which the engine already prints with a

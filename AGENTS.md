@@ -241,10 +241,10 @@ value accumulating under Unreleased.
   demanded arity under the selector's literal-first,
   nearest-definition rule - the guard chain folds the literal
   clauses FORWARD so the latest-defined one is outermost). The guard
-  also refuses branching self-recursion (a body calling its own fn
-  more than once): numbat's VM has no step or depth cap and the
-  scalar budget cannot see bridge work, so the exponential-fib shape
-  must never seed; linear self-recursion compiles fine.
+  also refuses branching self-recursion. A linear recursive function
+  gets a private numbat definition with a remaining-call argument,
+  plus a wrapper that preserves its sheet signature. Exhausting the
+  200-call allowance fails the calling line.
 - The debug surface: evaluate_sheet_stats (lines, passes, capped)
   and quire-cli --stats on the CLI side; QUIRE_DEBUG=1 on the app
   side eprints per-burst lines/passes/cap/elapsed/column-px/over-

@@ -43,7 +43,7 @@ values `2,400`, `950`, and `3,350` live as you type.
   `220 is 10% on what`, `30 is what percent of 200`
 - Mixed lines: prose and math on the same line; `50 apples at 3 each`
   evaluates the math and drops the words
-- Functions with recursion: `fact(0) = 1`, `fact(n) = n * fact(n - 1)`,
+- Functions with bounded recursion: `fact(0) = 1`, `fact(n) = n * fact(n - 1)`,
   `fact(6)` → 720
 - Tags (`@housing`, `total @housing`) that group lines into sheet-wide
   views, and units with dimension-checked math (`5 kg + 300 g`,

@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v1.11.6 (2026-12-29): Bound recursion in unit calculations
+
+- Fixed (#66): linear self-recursion on the unit path fails the
+  calling line when it exceeds 200 calls. Shorter calls keep their
+  clause matching and unit dimensions.
+
 ## v1.11.5 (2026-12-29): Keep selection sums in sync with displayed answers
 
 - Fixed (#76): a selection ending at the start of the next line

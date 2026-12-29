@@ -4,8 +4,15 @@
 
 use std::collections::HashMap;
 
+use super::MAX_CALL_DEPTH;
 use crate::parser::{BinOp, Expr, FnParam};
 use crate::tokens::Tok;
+use crate::units::UNIT_RECURSION_ERROR;
+
+// These identifiers belong to the generated numbat source. Quire's
+// function and parameter names are ASCII.
+const RECURSIVE_FUNCTION_PREFIX: &str = "ϟquire_fn_";
+const DEPTH_PARAMETER: &str = "ϟquire_depth";
 
 /// The names a function body calls, for transitive fn seeding.
 /// The arity each sheet function is called with on this line, read
@@ -285,23 +292,21 @@ pub(crate) fn compile_fn_clauses(
     };
     let mut lits: Vec<(&Vec<FnParam>, &Expr)> = Vec::new();
     let mut dropped_literal = false;
-    let mut gparams: Option<&Vec<FnParam>> = None;
-    let mut gsource: Option<String> = None;
+    let mut general = None;
     for (params, body) in &clauses {
         if params.iter().all(|s| !is_literal(s)) {
             // nearest definition wins: the LAST general clause shadows
             // earlier ones, exactly as the selector searches the
             // general partition latest-first
-            gparams = Some(params);
-            gsource = numbat_source(body);
+            general = Some((params, body));
             continue;
         }
-        match numbat_source(body) {
+        match numbat_source(body, name) {
             Some(_) => lits.push((params, body)),
             None => dropped_literal = true,
         }
     }
-    if gparams.is_none() {
+    let Some((gparams, general_body)) = general else {
         // no general clause in the reachable set: the scalar path's
         // no-matching-clause outcome has no guard form. A fn with no
         // literal clauses either has nothing to seed; a literal-clause
@@ -313,8 +318,7 @@ pub(crate) fn compile_fn_clauses(
                 "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
             ))
         };
-    }
-    let gparams = gparams.expect("general clause seen");
+    };
     // the general clause's bindable names, positionally aligned with
     // its slots (the general partition is names-only by construction)
     let gnames: Vec<String> = gparams
@@ -325,34 +329,35 @@ pub(crate) fn compile_fn_clauses(
                 .to_string()
         })
         .collect();
-    if lits.is_empty() {
-        let Some(gsource) = gsource else {
-            // general-only fn whose body cannot translate: nothing to
-            // seed (the scalar path still answers it)
-            return FnSource::Skip;
-        };
-        return FnSource::Emit(format!("fn {name}({}) = ({gsource})\n", gnames.join(", ")));
-    }
+    let gsource = numbat_source(general_body, name);
     // a reachable literal clause the unit path cannot express, or a
     // shadowing general clause without a translatable body, would
     // change which body answers: refuse instead
-    if dropped_literal || gsource.is_none() {
+    if !lits.is_empty() && (dropped_literal || gsource.is_none()) {
         return FnSource::ScalarOnly(format!(
             "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
         ));
     }
-    // branching self-recursion explodes exponentially on the unit
-    // path: numbat's VM has no step or depth cap, and the scalar
-    // budget cannot see bridge work, so a body calling itself more
-    // than once stays scalar-only (linear self-recursion compiles)
-    for (_, body) in clauses {
-        if count_self_calls(body, name) > 1 {
-            return FnSource::ScalarOnly(format!(
-                "function {name} has branching recursion and stays scalar-only on the unit path"
-            ));
-        }
+    let Some(gsource) = gsource else {
+        return FnSource::Skip;
+    };
+    // A depth cap bounds linear recursion. Branching would multiply
+    // the work at each depth, so those functions stay scalar-only.
+    let general_calls = count_self_calls(general_body, name);
+    if general_calls > 1
+        || !lits.is_empty()
+            && clauses
+                .iter()
+                .any(|(_, body)| count_self_calls(body, name) > 1)
+    {
+        return FnSource::ScalarOnly(format!(
+            "function {name} has branching recursion and stays scalar-only on the unit path"
+        ));
     }
-    let gsource = gsource.expect("checked above");
+    let recursive = general_calls == 1
+        || lits
+            .iter()
+            .any(|(_, body)| count_self_calls(body, name) == 1);
     // the guard chain: one nest per reachable literal clause, built
     // FORWARD so the LAST-defined literal ends up outermost - tested
     // first, matching the selector's latest-first walk over the
@@ -366,7 +371,7 @@ pub(crate) fn compile_fn_clauses(
         // guarded fn: rename them to the general clause's parameter
         // names before compiling the branch
         let renamed = rename_slot_params(body, params, &gnames);
-        let Some(body_source) = numbat_source(&renamed) else {
+        let Some(body_source) = numbat_source(&renamed, name) else {
             return FnSource::ScalarOnly(format!(
                 "function {name} has literal-pattern clauses and stays scalar-only on the unit path"
             ));
@@ -385,7 +390,24 @@ pub(crate) fn compile_fn_clauses(
         }
         acc = format!("({nest})");
     }
-    FnSource::Emit(format!("fn {name}({}) = {acc}\n", gnames.join(", ")))
+    if !recursive {
+        return FnSource::Emit(format!("fn {name}({}) = {acc}\n", gnames.join(", ")));
+    }
+    // Keep the sheet-facing signature. Self-calls enter the private
+    // definition with one fewer call remaining.
+    let mut parameters = vec![format!("{DEPTH_PARAMETER}: Scalar")];
+    parameters.extend(gnames.iter().cloned());
+    let mut initial_arguments = vec![MAX_CALL_DEPTH.to_string()];
+    initial_arguments.extend(gnames.iter().cloned());
+    let internal_name = format!("{RECURSIVE_FUNCTION_PREFIX}{name}");
+    let parameters = parameters.join(", ");
+    let initial_arguments = initial_arguments.join(", ");
+    let public_parameters = gnames.join(", ");
+    FnSource::Emit(format!(
+        "fn {internal_name}({parameters}) = if {DEPTH_PARAMETER} >= 1 && \
+         {DEPTH_PARAMETER} <= {MAX_CALL_DEPTH} then {acc} else error(\"{UNIT_RECURSION_ERROR}\")\n\
+         fn {name}({public_parameters}) = {internal_name}({initial_arguments})\n"
+    ))
 }
 
 /// Render a function body as numbat source, when it translates:
@@ -393,15 +415,15 @@ pub(crate) fn compile_fn_clauses(
 /// (their meaning is sheet-positional, numbat has none), and percent
 /// does not either - a relative percent cannot ride the bridge, so
 /// percent bodies stay scalar-only (spec.md "Functions").
-fn numbat_source(expr: &Expr) -> Option<String> {
+fn numbat_source(expr: &Expr, function: &str) -> Option<String> {
     Some(match expr {
         Expr::Num(n) => format!("{n}"),
         Expr::Name(n, _) => n.clone(),
         Expr::Total(_) | Expr::Answer(_) | Expr::Pct(..) | Expr::LineRef(..) => return None,
-        Expr::Neg(_, inner) => format!("(-{})", numbat_source(inner)?),
+        Expr::Neg(_, inner) => format!("(-{})", numbat_source(inner, function)?),
         Expr::Bin(op, l, r, _) => format!(
             "({} {} {})",
-            numbat_source(l)?,
+            numbat_source(l, function)?,
             match op {
                 BinOp::Add => "+",
                 BinOp::Sub => "-",
@@ -409,14 +431,22 @@ fn numbat_source(expr: &Expr) -> Option<String> {
                 BinOp::Div => "/",
                 BinOp::Pow => "^",
             },
-            numbat_source(r)?
+            numbat_source(r, function)?
         ),
-        Expr::Call(name, args, _) => format!(
-            "{name}({})",
-            args.iter()
-                .map(numbat_source)
-                .collect::<Option<Vec<_>>>()?
-                .join(", ")
-        ),
+        Expr::Call(name, args, _) => {
+            let mut arguments = args
+                .iter()
+                .map(|argument| numbat_source(argument, function))
+                .collect::<Option<Vec<_>>>()?;
+            if name == function {
+                arguments.insert(0, format!("{DEPTH_PARAMETER} - 1"));
+                format!(
+                    "{RECURSIVE_FUNCTION_PREFIX}{name}({})",
+                    arguments.join(", ")
+                )
+            } else {
+                format!("{name}({})", arguments.join(", "))
+            }
+        }
     })
 }

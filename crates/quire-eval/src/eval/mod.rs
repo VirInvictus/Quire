@@ -212,6 +212,7 @@ const MAX_EVAL_PASSES: usize = 8;
 /// line (a 5000-deep unary chain) and far above every shipped
 /// sheet's consumption.
 const MAX_EVAL_STEPS: u64 = 500_000;
+const MAX_CALL_DEPTH: u8 = 200;
 
 /// How a sheet's evaluation went: the line count, the fixed-point
 /// loop's pass count, and whether the cap was exhausted (answers
@@ -2129,6 +2130,35 @@ total
         assert_eq!(
             lines[2].outcome.as_ref().map(|o| o.render()),
             Some("240 kg".to_string())
+        );
+    }
+
+    #[test]
+    fn linear_unit_recursion_respects_the_call_depth_limit() {
+        let sheet = "\
+weigh(0, x) = x
+weigh(n, x) = weigh(n - 1, x) + x
+weigh(199, 2 kg)
+limit = 200
+weigh(limit, 2 kg)
+weigh(2, 2 kg)
+";
+        let lines = evaluate_sheet(sheet);
+        assert_eq!(
+            lines[2].outcome.as_ref().map(Outcome::render).as_deref(),
+            Some("400 kg")
+        );
+        assert!(
+            matches!(
+                &lines[4].outcome,
+                Some(Outcome::Failed(error)) if error.kind == ErrKind::NestTooDeep
+            ),
+            "{:?}",
+            lines[4].outcome
+        );
+        assert_eq!(
+            lines[5].outcome.as_ref().map(Outcome::render).as_deref(),
+            Some("6 kg")
         );
     }
 

@@ -253,8 +253,8 @@ pub(crate) fn bridge_eval(
     // parseable source, parenthesized so substitution never changes
     // the line's precedence or dimensions (`2 / &1` over a rate
     // divides by the whole quantity). The `$` decoration strips
-    // before the scan, and textually: a rendered money rate
-    // (`1200 $/month`) may legitimately re-introduce a `$` the
+    // before the scan, and textually: a stored money rate
+    // may legitimately re-introduce a `$` the
     // engine reads natively, so the order is not cosmetic.
     let mut translated = strip_dollar_decoration(body);
     let mut scan = 0usize;

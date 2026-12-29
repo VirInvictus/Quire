@@ -47,7 +47,7 @@ values `2,400`, `950`, and `3,350` live as you type.
   `fact(6)` → 720
 - Tags (`@housing`, `total @housing`) that group lines into sheet-wide
   views, and units with dimension-checked math (`5 kg + 300 g`,
-  `26.2 miles -> km`)
+  `26.2 miles -> km`). Quantities keep their full precision when reused
 - Line references (`&4 + 1` answers with line 4's result plus 1)
   that follow their line when the sheet shifts (a menu toggle,
   on by default) - and they work in both directions: the sheet
@@ -61,7 +61,8 @@ values `2,400`, `950`, and `3,350` live as you type.
   (a forgotten `/month` fails its total instead of under-counting);
   `$` before a number is decoration
 - Currency conversion (offline-first): `50 USD -> EUR` against cached
-  ECB daily rates
+  ECB daily rates. Currency expressions report an error when a needed
+  rate is unavailable
 - Hand-typed price snapshots with dates (`aapl = 10 * 190 @
   2026-10-06`); portfolio, budget (with budget-vs-actual variance),
   trip, a mortgage walkthrough whose summary cites its own

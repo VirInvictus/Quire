@@ -24,8 +24,7 @@ use crate::{Line, LineKind};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     Value(f64),
-    /// A unit-engine value (a quantity, `5.3 kg`). Rendered in the
-    /// unit engine's own notation, which is also parseable source.
+    /// A unit-engine value (e.g. a quantity written as `5.3 kg`).
     Quantity(UnitValue),
     Failed(QuireError),
 }
@@ -51,9 +50,6 @@ pub(crate) enum Num {
 
 impl Num {
     /// The parseable source this binding seeds into the unit engine.
-    /// Quantities keep the polished display; a datetime serializes
-    /// as a `datetime(...)` call (its display form is not numbat
-    /// source).
     pub(crate) fn source(&self) -> String {
         match self {
             Num::S(v) => units::scalar_source(*v),
@@ -283,13 +279,17 @@ fn evaluate_inner(
         steps = ctx.explain_steps;
         stats.passes = pass + 1;
 
-        // fingerprint = exactly what the answer column shows, as
-        // render() strings. Never compare derived PartialEq: datetime
-        // outcomes carry sub-second instants that flap every pass,
-        // while their render is minute-stable.
+        // Preserve quantity precision in convergence as well as in
+        // seeds. Datetimes carry volatile sub-second instants, so keep
+        // their minute-stable display as the comparison.
         let fingerprint: Vec<Option<String>> = out
             .iter()
-            .map(|l| l.outcome.as_ref().map(Outcome::render))
+            .map(|line| {
+                line.outcome.as_ref().map(|outcome| match outcome {
+                    Outcome::Quantity(value @ UnitValue::Quantity(_)) => units::value_source(value),
+                    other => other.render(),
+                })
+            })
             .collect();
         // one-pass fast path: a pass is only worth repeating when one
         // of its missed targets could still answer (an Expression or
@@ -301,15 +301,8 @@ fn evaluate_inner(
                 Some(LineKind::Expression) | Some(LineKind::Reference)
             )
         });
-        // From pass 1 on the fingerprint is the whole truth: a pass
-        // that renders exactly what the last one rendered re-seeds the
-        // next pass identically, so no later pass can differ (spec.md
-        // "Line references": passes stop as soon as the rendered
-        // answers stop changing). `answerable` guards only the pass-0
-        // fast path - requiring it on later passes too kept every
-        // stable failure pointed at an Expression line re-running to
-        // the cap (a cyclic `&N` chain settles blank, it never
-        // ignites).
+        // Use answerability only on pass 0. Later passes compare with
+        // the previous result so stable blanks and errors settle too.
         let settled = if pass == 0 {
             !answerable
         } else {
@@ -2155,6 +2148,49 @@ total
         let sheet = "5 kg\n300 g\n";
         let out = sum_lines(sheet, 2, 1).expect("compatible quantities sum");
         assert_eq!(out.render(), "5300 g");
+    }
+
+    #[test]
+    fn reused_quantities_keep_their_magnitudes() {
+        for expression in [
+            "1.2345678912345 m",
+            "1.2345678912345 m/s^2",
+            "1.2345678912345/month",
+        ] {
+            let sheet =
+                format!("sample = {expression}\nsample - {expression}\n&1 - {expression}\n");
+            let lines = evaluate_sheet(&sheet);
+            for line in &lines[1..] {
+                let Some(Outcome::Quantity(UnitValue::Quantity(quantity))) = &line.outcome else {
+                    panic!("{expression}: {:?}", line.outcome);
+                };
+                assert_eq!(quantity.unsafe_value().to_f64(), 0.0, "{expression}");
+            }
+        }
+    }
+
+    #[test]
+    fn quantity_totals_match_inline_arithmetic_without_display_rounding() {
+        let sheet = "1.2345678912345 m\n-1.234569 m\ntotal\n1.2345678912345 m - 1.234569 m\n";
+        let lines = evaluate_sheet(sheet);
+        let inline = lines[3].outcome.as_ref().expect("inline arithmetic");
+        assert_eq!(inline.render(), "-0.00000110877 m");
+        assert_eq!(lines[2].outcome.as_ref(), Some(inline));
+        assert_eq!(sum_lines(sheet, 1, 2).as_ref(), Some(inline));
+    }
+
+    #[test]
+    fn forward_references_keep_settling_below_display_precision() {
+        let sheet = concat!(
+            "&2 - 1.2345678912345 m\n&6\n# Sum\n",
+            "1.2345678912345 m\n&7\ntotal\n&8\n&9\n0.000000001 m\n",
+        );
+        let (lines, stats) = evaluate_sheet_stats(sheet);
+        assert!(!stats.capped);
+        let Some(Outcome::Quantity(UnitValue::Quantity(delta))) = &lines[0].outcome else {
+            panic!("unresolved quantity: {:?}", lines[0].outcome);
+        };
+        assert!((delta.unsafe_value().to_f64() - 1e-9).abs() < 1e-15);
     }
 
     #[test]

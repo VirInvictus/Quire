@@ -113,9 +113,7 @@ fn take_file(file: &mut Option<OsString>, arg: OsString) -> Result<(), OsString>
 }
 
 /// Offline currency parity with the GUI: seed the engine from the
-/// same cache the app maintains, never the network (spec.md
-/// "Currency"). The body passes the same shape checks the GUI's
-/// fetch applies, so a poisoned cache seeds nothing.
+/// same cache and snapshot validation the app uses (spec.md "Currency").
 fn seed_rates_from_cache() {
     let cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -123,10 +121,6 @@ fn seed_rates_from_cache() {
         .map(|dir| dir.join("quire/ecb.xml"));
     if let Some(path) = cache
         && let Ok(xml) = std::fs::read_to_string(&path)
-        && xml.contains("<gesmes:Envelope")
-        && xml.contains("<Cube")
-        && xml.contains("currency=")
-        && xml.contains("rate=")
     {
         quire_eval::set_exchange_rates(&xml);
     }

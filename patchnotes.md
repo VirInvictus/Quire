@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v1.12.0 (2026-12-29): Preserve the offline currency cache and report refresh results
+
+- Added (#77): the manual currency refresh shows progress and reports
+  success or failure, including whether a prior cache is still usable.
+- Fixed (#82): refreshing after an offline currency calculation is safe.
+  A background refresh saves rates for the next launch.
+- Fixed (#84): the GUI and CLI use the engine's snapshot validation.
+  Empty, unreadable, or invalid rates cannot replace a working cache.
+
 ## v1.11.6 (2026-12-29): Bound recursion in unit calculations
 
 - Fixed (#66): linear self-recursion on the unit path fails the

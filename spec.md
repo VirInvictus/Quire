@@ -158,14 +158,17 @@ Date words are sheet vocabulary, case-insensitive:
 `50 USD -> EUR` converts through the unit engine against a daily
 reference-rate snapshot the app fetches from the ECB on demand. The
 snapshot caches under `~/.cache/quire/ecb.xml` and seeds the engine
-at startup: once fetched, conversions work offline forever after -
-the stale cache keeps every rate working, and rates can always be
-typed into a sheet by hand. The refresh interval is a setting
-(`currency-refresh-hours`, default 24) with a menu item to force a
-fetch; rates seed once per process, so a refresh applies from the
-next launch. Explicit currency expressions and assignments that
-require unavailable rates report a rate error. These lines contribute
-no value to bindings, `answer`, totals, or tags. The snapshot is a
+at startup. Stale cached rates work offline, and rates can always be
+typed into a sheet by hand. A fetched snapshot must decode to a
+nonempty table of finite, positive rates before it replaces the cache.
+The refresh interval is a setting (`currency-refresh-hours`, default
+24). **Refresh currency rates** shows progress and reports whether the
+update succeeded or a previous snapshot remains available. A saved
+refresh applies from the next launch. Embedders can seed a snapshot
+before the first currency calculation. Explicit currency expressions
+and assignments that require unavailable rates report a rate error.
+These lines contribute no value to bindings, `answer`, totals, or
+tags. The snapshot is a
 reference rate, and money composes with the unit engine's dimension
 rules - totals over money results sum them dimension-safely.
 
@@ -566,9 +569,9 @@ answers column is the value column; the comments are the notes.
   GtkSourceView 5, and Meson 0.64+ for the desktop install.
   The GUI uses `gtk4` 0.11 and `sourceview5` 0.11, with
   `vir-gtk` providing the Kanagawa Dragon palette. `numbat`
-  (default features off) is the unit engine; `attohttpc` (rustls,
-  the same client numbat's own fetch uses) backs the ECB currency
-  fetch.
+  builds without network or plotting features. Quire uses the offline
+  `numbat-exchange-rates` parser to validate ECB snapshots.
+  `attohttpc` with rustls fetches snapshots in the desktop app.
 - **Editing surface.** GtkSourceView. Markdown highlighting for
   structure; math lines are ordinary text the engine re-reads.
 - **Live evaluation.** The whole sheet re-evaluates in bursts

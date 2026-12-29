@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::sync::Mutex;
 
 use numbat::module_importer::BuiltinModuleImporter;
 use numbat::resolver::CodeSource;
@@ -48,13 +49,10 @@ fn probe_memo(name: &str) -> bool {
         let answer = MASTER.with(|master| {
             master.as_ref().is_some_and(|m| {
                 let mut probe = m.clone();
-                match probe.interpret(&format!("1 {name}"), CodeSource::Internal) {
+                let source = format!("1 {name}");
+                match observe_currency_read(|| probe.interpret(&source, CodeSource::Internal)) {
                     Ok(_) => true,
-                    Err(error) => matches!(
-                        *error,
-                        NumbatError::RuntimeError(error)
-                            if error.kind == RuntimeErrorKind::CouldNotLoadExchangeRates
-                    ),
+                    Err(error) => rates_unavailable(&error),
                 }
             })
         });
@@ -82,26 +80,62 @@ fn build_master() -> Option<Context> {
     Some(ctx)
 }
 
-/// Process-wide, not thread-local: the seed happens on the main
-/// thread (startup, from the cache) and on whichever fetch thread
-/// lands first; numbat's own rates store is a OnceLock whose second
-/// set panics.
-static RATES_SEEDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// numbat's first currency read can initialize its process-wide cache
+// with no rates. Serialize that cold path with Quire's setters.
+static RATE_SLOT_USED: Mutex<bool> = Mutex::new(false);
+
+fn rates_unavailable(error: &NumbatError) -> bool {
+    matches!(
+        error,
+        NumbatError::RuntimeError(error)
+            if error.kind == RuntimeErrorKind::CouldNotLoadExchangeRates
+    )
+}
+
+fn observe_currency_read<T>(
+    interpret: impl FnOnce() -> Result<T, Box<NumbatError>>,
+) -> Result<T, Box<NumbatError>> {
+    let mut used = RATE_SLOT_USED.lock().unwrap();
+    if *used {
+        drop(used);
+        return interpret();
+    }
+    let result = interpret();
+    if result.as_ref().is_err_and(|error| rates_unavailable(error)) {
+        *used = true;
+    }
+    result
+}
+
+fn initialize_rates(seed: impl FnOnce()) {
+    let mut used = RATE_SLOT_USED.lock().unwrap();
+    if !*used {
+        seed();
+        *used = true;
+    }
+}
+
+/// Check that the ECB snapshot decodes to a nonempty table of usable
+/// rates through the same parser that numbat uses when seeding.
+pub fn is_valid_exchange_rate_snapshot(xml: &str) -> bool {
+    xml.contains("<gesmes:Envelope")
+        && numbat_exchange_rates::parse_exchange_rates(xml).is_some_and(|rates| {
+            !rates.is_empty() && rates.values().all(|rate| rate.is_finite() && *rate > 0.0)
+        })
+}
 
 /// Seed the engine's exchange-rate cache from an ECB XML snapshot
-/// (the app's `~/.cache/quire/ecb.xml`). Set-once per process -
-/// numbat's rates cache cannot be replaced after the first read, so
-/// a refresh applies from the next launch (spec.md "Currency").
-/// Thread-safe: the fetch thread calls this as freely as startup.
+/// before the first currency calculation. Invalid snapshots and
+/// calls after the process has established its rate state have no effect.
 pub fn set_exchange_rates(xml: &str) {
-    if !RATES_SEEDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        Context::set_exchange_rates(xml);
+    if is_valid_exchange_rate_snapshot(xml) {
+        initialize_rates(|| Context::set_exchange_rates(xml));
     }
 }
 
 /// Install numbat's test rates (every currency at 1.0). Test-only.
 pub fn use_test_rates() {
-    Context::use_test_exchange_rates();
+    initialize_rates(Context::use_test_exchange_rates);
 }
 
 /// The unit engine for one evaluation pass. `None` results (a
@@ -159,7 +193,7 @@ impl Bridge {
     pub fn eval(&self, source: &str) -> Result<Value, ErrKind> {
         MASTER.with(|master| {
             let mut ctx = master.clone().unwrap();
-            match ctx.interpret(source, CodeSource::Internal) {
+            match observe_currency_read(|| ctx.interpret(source, CodeSource::Internal)) {
                 Ok((_, numbat::InterpreterResult::Value(Value::Quantity(q))))
                     if !q.unsafe_value().to_f64().is_finite() =>
                 {

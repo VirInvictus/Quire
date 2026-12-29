@@ -156,8 +156,10 @@ pub struct QuirePage {
     loading: Cell<bool>,
     /// called after each evaluation burst with the fresh sheet index
     on_reindex: RefCell<Option<ReindexCallback>>,
-    /// the live answers map, for copy-answer and friends
-    answers: RefCell<std::collections::HashMap<u32, answers::AnswerCell>>,
+    /// The displayed answers and the raw outcomes from that evaluation.
+    answers: RefCell<answers::Evaluation>,
+    #[cfg(test)]
+    evaluation_count: Cell<usize>,
     /// per-line answer formats (Alt+Up/Down), keyed by line number;
     /// the choice rides the NUMBER, so it shifts with edits until the
     /// stable line-ids gate lands
@@ -221,7 +223,9 @@ impl QuirePage {
             on_reload: RefCell::new(None),
             loading: Cell::new(false),
             on_reindex: RefCell::new(None),
-            answers: RefCell::new(std::collections::HashMap::new()),
+            answers: RefCell::new(answers::Evaluation::default()),
+            #[cfg(test)]
+            evaluation_count: Cell::new(0),
             formats: RefCell::new(std::collections::HashMap::new()),
             ref_marks: RefCell::new(std::collections::HashMap::new()),
             changed_handler: RefCell::new(None),
@@ -294,11 +298,6 @@ impl QuirePage {
         self.cursor_line.set(-1);
         self.refresh_answers();
         self.refresh_cursor_line();
-        // set_text collapses the selection without emitting mark-set:
-        // the previous sheet's sum must not linger under the title
-        if let Some(f) = self.on_selection_sum.borrow().as_ref() {
-            f(None);
-        }
     }
 
     /// Save the sheet to `file`; returns the IO error message on
@@ -535,36 +534,25 @@ impl QuirePage {
         });
     }
 
-    /// Compute the current selection's sum and report it through the
-    /// callback. One engine evaluation per selection-bound move while
-    /// a selection is live (cursor moves without a selection return
-    /// None before any evaluation).
+    /// Sum the answered lines touched by the selection using the
+    /// outcomes that built the current answers column.
     fn refresh_selection_sum(&self) {
-        let sum = if self.buffer.has_selection() {
-            let ins = self.cursor_iter();
-            let bound = self.buffer.selection_bound();
-            let a = ins.line() as usize + 1;
-            let b = self.buffer.iter_at_mark(&bound).line() as usize + 1;
-            let text = self
-                .buffer
-                .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true)
-                .to_string();
-            quire_eval::sum_lines(&text, a, b).map(|outcome| {
-                // scalars honor the answer-decimals setting; quantities
-                // render through the engine's own display
-                match &outcome {
-                    quire_eval::Outcome::Value(v) => match crate::settings::answer_decimals() {
-                        Some(cap) => quire_eval::format_number_with(*v, cap),
-                        None => quire_eval::format_number(*v),
-                    },
-                    other => other.render(),
-                }
-            })
-        } else {
-            None
-        };
+        let sum = self.buffer.selection_bounds().and_then(|(start, end)| {
+            let first_line = start.line() as usize + 1;
+            // GTK gives an exclusive end. At column zero it belongs to
+            // the line after the last selected character.
+            let last_line = end.line() as usize + usize::from(!end.starts_line());
+            quire_eval::sum_evaluated_lines(&self.answers.borrow().lines, first_line, last_line)
+        });
+        let display = sum.map(|outcome| match outcome {
+            quire_eval::Outcome::Value(value) => match crate::settings::answer_decimals() {
+                Some(cap) => quire_eval::format_number_with(value, cap),
+                None => quire_eval::format_number(value),
+            },
+            other => other.render(),
+        });
         if let Some(f) = self.on_selection_sum.borrow().as_ref() {
-            f(sum);
+            f(display);
         }
     }
 
@@ -887,15 +875,7 @@ impl QuirePage {
                     .to_string();
                 let debug = std::env::var("QUIRE_DEBUG").as_deref() == Ok("1");
                 let started = std::time::Instant::now();
-                let (cells, stats) = answers::compute_with_formats_stats(
-                    &text,
-                    &page.formats.borrow(),
-                    crate::settings::answer_decimals(),
-                );
-                let error_count = cells.values().filter(|c| c.is_error).count();
-                page.answers.replace(cells.clone());
-                page.apply_error_highlights(&cells);
-                page.renderer.set_answers(cells);
+                let (stats, error_count) = page.evaluate_answers(&text);
                 if debug {
                     let (width, over) = page.renderer.debug_info();
                     eprintln!(
@@ -1096,7 +1076,7 @@ impl QuirePage {
 
     /// The stored answer cell for a one-based sheet line.
     pub fn answer_for_line(&self, line: u32) -> Option<answers::AnswerCell> {
-        self.answers.borrow().get(&line).cloned()
+        self.answers.borrow().cells.get(&line).cloned()
     }
 
     /// Copy `text` to the system clipboard.
@@ -1193,15 +1173,25 @@ impl QuirePage {
         let text = self
             .buffer
             .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true);
-        let cells = answers::compute_with_formats(
-            &text,
+        self.evaluate_answers(&text);
+        self.renderer.queue_draw();
+    }
+
+    fn evaluate_answers(&self, text: &str) -> (quire_eval::SheetStats, usize) {
+        #[cfg(test)]
+        self.evaluation_count.set(self.evaluation_count.get() + 1);
+        let (evaluation, stats) = answers::compute_with_formats_stats(
+            text,
             &self.formats.borrow(),
             crate::settings::answer_decimals(),
         );
-        self.answers.replace(cells.clone());
+        let cells = evaluation.cells.clone();
+        let error_count = cells.values().filter(|cell| cell.is_error).count();
+        self.answers.replace(evaluation);
         self.apply_error_highlights(&cells);
         self.renderer.set_answers(cells);
-        self.renderer.queue_draw();
+        self.refresh_selection_sum();
+        (stats, error_count)
     }
 
     /// The token-level error underline: each failed line's error span
@@ -1390,6 +1380,69 @@ mod tests {
         );
         assert!(!copy.exists());
         assert!(page.is_modified());
+    }
+
+    #[gtk4::test]
+    #[ignore = "requires a GTK display and an isolated GSettings profile"]
+    fn selection_sum_respects_line_boundaries_and_refreshes_after_edits() {
+        crate::settings::install();
+        let page = QuirePage::new();
+        let sum = Rc::new(RefCell::new(None));
+        page.set_on_selection_sum({
+            let sum = sum.clone();
+            move |value| {
+                sum.replace(value);
+            }
+        });
+        let buffer = page.buffer();
+        page.load("2\n50\n100\n");
+        let window = gtk4::Window::builder().child(&page.view).build();
+        window.present();
+        let first = buffer.start_iter();
+        let second = buffer.iter_at_line(1).unwrap();
+        let third = buffer.iter_at_line(2).unwrap();
+        buffer.select_range(&second, &first);
+        assert_eq!(sum.borrow().as_deref(), None);
+        buffer.select_range(&first, &second);
+        assert_eq!(sum.borrow().as_deref(), None);
+
+        let mut within_second = second;
+        within_second.forward_char();
+        buffer.select_range(&first, &within_second);
+        assert_eq!(sum.borrow().as_deref(), Some("52"));
+        buffer.select_range(&third, &first);
+        assert_eq!(sum.borrow().as_deref(), Some("52"));
+
+        let evaluations = page.evaluation_count.get();
+        for _ in 0..5 {
+            buffer.select_range(&first, &second);
+            assert_eq!(sum.borrow().as_deref(), None);
+            buffer.select_range(&third, &first);
+            assert_eq!(sum.borrow().as_deref(), Some("52"));
+        }
+        assert_eq!(page.evaluation_count.get(), evaluations);
+
+        let mut within_first = first;
+        within_first.forward_char();
+        buffer.insert(&mut within_first, "0");
+        let context = glib::MainContext::default();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while sum.borrow().as_deref() != Some("70") {
+            assert!(Instant::now() < deadline, "last sum: {:?}", sum.borrow());
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(page.answer_for_line(1).unwrap().text, "20");
+        assert_eq!(page.evaluation_count.get(), evaluations + 1);
+
+        page.load("2 kg\n500 g\n100 m\n");
+        let first = buffer.start_iter();
+        let third = buffer.iter_at_line(2).unwrap();
+        buffer.select_range(&first, &third);
+        assert_eq!(sum.borrow().as_deref(), Some("2500 g"));
+        buffer.select_range(&first, &buffer.end_iter());
+        assert_eq!(sum.borrow().as_deref(), None);
+        window.close();
     }
 
     #[gtk4::test]

@@ -406,10 +406,10 @@ line-model sheet, where every line evaluates on its own.
   engine's raw parse error. One unit-line call seeds one signature,
   so a fn whose clauses answer on several arities, whose definitions
   are mutually recursive, or whose body calls itself more than once
-  (branching recursion: the unit engine has no step or depth cap,
-  and the scalar budget cannot see bridge work) stays scalar-only
-  the same way. A function named after a
-  unit-engine builtin (say `double`, which numbat claims as a
+  stays scalar-only. On the unit path, a linear recursive function can
+  enter up to 200 calls in its own recursion chain. Exceeding that
+  depth reports a nesting error on the calling line. A function named
+  after a unit-engine builtin (say `double`, which numbat claims as a
   constant) fails on the unit path with a clash error - only for
   lines that call it.
 - **Zero-parameter functions** are allowed and behave like named

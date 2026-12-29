@@ -1,7 +1,7 @@
 //! The scalar evaluator: statements, the running total, tags, and
 //! the AST walk (spec.md "Results" / "Functions").
 
-use super::{Ctx, Fail, MAX_EVAL_STEPS, Num, Outcome, Sum};
+use super::{Ctx, Fail, MAX_CALL_DEPTH, MAX_EVAL_STEPS, Num, Outcome, Sum};
 use crate::Line;
 use crate::error::{ErrKind, QuireError};
 use crate::format::format_number;
@@ -144,7 +144,7 @@ pub(crate) fn eval_expr(e: &Expr, ctx: &mut Ctx, bridge: &mut Option<Bridge>) ->
                 )));
             };
             ctx.depth += 1;
-            if ctx.depth > 200 {
+            if ctx.depth > MAX_CALL_DEPTH {
                 ctx.depth -= 1;
                 return Err(Fail::Err(QuireError::new(*span, ErrKind::NestTooDeep)));
             }

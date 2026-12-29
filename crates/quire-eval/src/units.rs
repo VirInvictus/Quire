@@ -20,6 +20,8 @@ use numbat::{Context, NumbatError, RuntimeErrorKind};
 
 use crate::error::ErrKind;
 
+pub(crate) const UNIT_RECURSION_ERROR: &str = "Quire unit recursion limit reached";
+
 // The prelude costs 30-170 ms to interpret (release/debug) — far too
 // much for a per-keystroke evaluation pass. One master context loads
 // it once per process; each pass clones it (~0.2-0.8 ms) and mutates
@@ -166,6 +168,16 @@ impl Bridge {
                 Ok((_, numbat::InterpreterResult::Value(v))) => Ok(v),
                 Ok((_, numbat::InterpreterResult::Continue)) => {
                     Err(ErrKind::Unit("the line produced no value".into()))
+                }
+                Err(error)
+                    if matches!(
+                        error.as_ref(),
+                        NumbatError::RuntimeError(e)
+                            if matches!(&e.kind, RuntimeErrorKind::UserError(message)
+                                if message == UNIT_RECURSION_ERROR)
+                    ) =>
+                {
+                    Err(ErrKind::NestTooDeep)
                 }
                 Err(e) => Err(ErrKind::Unit(first_line(&e.to_string()))),
             }

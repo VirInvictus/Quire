@@ -64,6 +64,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.11.2" date="2026-12-28">
+      <description>
+        <p>Reused quantities keep their full calculation precision. Explicit currency expressions report missing exchange rates.</p>
+      </description>
+    </release>
     <release version="1.11.1" date="2026-12-28">
       <description>
         <p>Save conflicts preserve both copies of a sheet, and opening or reloading a file with invalid UTF-8 reports the error without replacing the current sheet.</p>

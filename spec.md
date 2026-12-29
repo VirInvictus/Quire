@@ -115,9 +115,10 @@ sections).
   right-hand unit). Quantity results bind like
   any result: toward `answer`, toward totals, visible to lines below,
   and usable in later unit lines by name. Bare references to a
-  quantity show the quantity. Quire's scalar variables seed the unit
-  path as plain numbers, so `milk * 2` with `milk = 3.50` works in a
-  unit line too.
+  quantity show the quantity. Reusing a quantity in a calculation
+  retains its stored magnitude and units at full precision. Quire's
+  scalar variables seed the unit path as plain numbers, so `milk * 2`
+  with `milk = 3.50` works in a unit line too.
 - **Totals.** A `total` over scalar results is unchanged. A total
   that includes quantity results sums them dimension-safely through
   the unit engine: like dimensions add (`3 kg + 5 kg`); a mismatch
@@ -164,8 +165,9 @@ the stale cache keeps every rate working, and rates can always be
 typed into a sheet by hand. The refresh interval is a setting
 (`currency-refresh-hours`, default 24) with a menu item to force a
 fetch; rates seed once per process, so a refresh applies from the
-next launch. A sheet without rates sees unknown names, never a
-hang. No live prices, ever (see Non-goals): the snapshot is a
+next launch. Explicit currency expressions and assignments that
+require unavailable rates report a rate error. These lines contribute
+no value to bindings, `answer`, totals, or tags. The snapshot is a
 reference rate, and money composes with the unit engine's dimension
 rules - totals over money results sum them dimension-safely.
 
@@ -235,7 +237,8 @@ line, above or below.
   link per pass. A reference whose target never produces a result
   (prose, a heading, an empty line) stays blank, and a circular
   chain never ignites: it stays blank too. Passes stop as soon as
-  the rendered answers stop changing, and every other piece of
+  the answers settle. Quantities compare at full precision and
+  datetimes compare by their minute-stable display. Every other piece of
   sheet state (variables, `answer`, totals, tags) restarts fresh
   each pass exactly as a single pass behaves.
 - **Poisoning.** A reference to a FAILED line propagates that error

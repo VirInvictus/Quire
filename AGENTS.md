@@ -16,7 +16,7 @@ file binding. The binding carries the GIO ETag from the last read or save.
 Saving back to that file passes its ETag to GIO. A conflict leaves the
 buffer and binding intact and points to Save As.
 
-## Where this stands (updated 2026-12-28, v1.11.1)
+## Where this stands (updated 2026-12-28, v1.11.2)
 
 v1.11.0 is the refactor batch (#48, #50): eval.rs split into
 eval/{mod,tags,mixed,bridge,codegen,scalar}.rs (mod.rs holds the
@@ -169,7 +169,8 @@ agent-friendly CLI shipped in v1.4.0 as `quire-cli`.)
     `name` reference.
   - Statement seeds separate with newlines; numbat has no `;`.
   - `knows_unit` probes `1 <name>`: prefixed forms (`kg`) are not
-    registry names.
+    registry names. Numbat's missing-ECB-rates error also identifies
+    a currency unit and keeps it out of the scalar prose fallback.
   - numbat's error Display is short multi-line detail; the bridge
     collapses it to one compact line for the answers column.
 - Plain GTK4, NO libadwaita. Styling goes through `vir-gtk` (a git
@@ -295,13 +296,13 @@ value accumulating under Unreleased.
   leftover line lives.
 - `$` before a digit is decoration twice over: the tokenizer skips
   the byte, and bridge source prep strips it textually BEFORE the
-  &N translation (a rendered money rate may legitimately
+  &N translation (a stored money rate may legitimately
   re-introduce a `$` the engine reads natively).
 - units::render polishes the engine's numerator-less rate display
-  (`1200 month⁻¹`) into the sheet's own form (`1200 /month`). The
-  displayed form must stay parseable source: totals, tag sums, and
-  &N refs re-feed rendered values to the engine. Sums over mixed
-  periods display in the LARGEST period involved (numbat's choice).
+  (`1200 month⁻¹`) into the sheet's own form (`1200 /month`).
+  Bindings, totals, tag sums, and &N refs use units::value_source
+  to seed the full stored magnitude with its unit expression. Sums
+  over mixed periods display in the largest period involved.
 - The keyword `of` tokenizes to its own `Tok::Of`, never an
   Ident - any word-level matcher (the reverse-percent phrases, the
   mixed skeleton) must accept both spellings. The reverse-percent
@@ -372,15 +373,14 @@ value accumulating under Unreleased.
   over all 21 sheets: everything settles, zero cap hits.
 - evaluate_sheet is a FIXED-POINT loop now (MAX_EVAL_PASSES = 8):
   each pass seeds the next with its outcomes so forward `&N`
-  resolves. Settling compares RENDERED strings (Outcome::render) -
-  never derived PartialEq, because datetime instants flap per pass
-  while their render is minute-stable. Pass 0 settles only when
+  resolves. Settling compares exact source for quantities and
+  rendered strings for other outcomes, including minute-stable
+  datetimes. Pass 0 settles only when
   nothing answerable was missed (Ctx.saw_unresolved_targets, set
   exactly where a `&N` misses a target that could still answer -
   the scalar LineRef None arm and the bridge's no-result site);
-  every later pass settles on the fingerprint ALONE, because a
-  pass that renders what the last pass rendered re-seeds the next
-  one identically (v1.5.4: the old `&& !answerable` conjunct kept
+  every later pass settles on the fingerprint alone (v1.5.4:
+  the old `&& !answerable` conjunct kept
   every stable failure pointed at an Expression line burning the
   cap). A failed target poisons the ref with its own error on both
   arms - scalar and bridge - and inserts nothing: the target

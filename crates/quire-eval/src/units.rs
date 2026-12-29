@@ -13,10 +13,10 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use numbat::Context;
 use numbat::module_importer::BuiltinModuleImporter;
 use numbat::resolver::CodeSource;
 use numbat::value::Value;
+use numbat::{Context, NumbatError, RuntimeErrorKind};
 
 use crate::error::ErrKind;
 
@@ -34,9 +34,8 @@ thread_local! {
         RefCell::new(std::collections::HashMap::new());
 }
 
-/// The engine's own answer to `does `1 {name}` parse as a quantity`,
-/// cached. First probe per name clones the master and tries; every
-/// later probe is a set lookup.
+/// Ask the engine whether a name acts as a unit, even if evaluating
+/// it requires exchange rates that the offline cache lacks.
 fn probe_memo(name: &str) -> bool {
     PROBE_MEMO.with(|memo| {
         // exact name: numbat units are case-sensitive (K is kelvin,
@@ -45,16 +44,17 @@ fn probe_memo(name: &str) -> bool {
             return *hit;
         }
         let answer = MASTER.with(|master| {
-            master
-                .as_ref()
-                .and_then(|m| {
-                    let mut probe = m.clone();
-                    probe
-                        .interpret(&format!("1 {name}"), CodeSource::Internal)
-                        .ok()
-                        .map(|_| ())
-                })
-                .is_some()
+            master.as_ref().is_some_and(|m| {
+                let mut probe = m.clone();
+                match probe.interpret(&format!("1 {name}"), CodeSource::Internal) {
+                    Ok(_) => true,
+                    Err(error) => matches!(
+                        *error,
+                        NumbatError::RuntimeError(error)
+                            if error.kind == RuntimeErrorKind::CouldNotLoadExchangeRates
+                    ),
+                }
+            })
         });
         memo.borrow_mut().insert(name.to_string(), answer);
         answer
@@ -213,12 +213,11 @@ impl Bridge {
     }
 }
 
-/// The displayed form of a unit value, which is also its parseable
-/// source (`5.3 kg` reads back as `5.3 kg`). Datetimes render
-/// human-readable instead: `2026-12-09 00:00 EST`. A bare rate (a
+/// The displayed form of a unit value. Datetimes render as
+/// `2026-12-09 00:00 EST`. A bare rate (a
 /// value per period, the recurrence phrases' shape) reads
 /// `1200 /month` rather than the engine's `1200 month⁻¹`; the slash
-/// form is what the sheet wrote, and numbat parses it back the same.
+/// form is what the sheet wrote.
 pub fn render(v: &Value) -> String {
     match v {
         Value::DateTime(dt) => dt.strftime("%Y-%m-%d %H:%M %Z").to_string(),
@@ -226,15 +225,19 @@ pub fn render(v: &Value) -> String {
     }
 }
 
-/// The parseable numbat source for a stored value, the seed form for
-/// variable bindings and `&N` substitution. Quantities keep the
-/// sheet's polished display (see `render`), which numbat reads back
-/// as written; a datetime's display form is for eyes only and numbat
-/// cannot parse it, so it serializes as a `datetime(...)` call
-/// instead - the engine's own Zoned display string round-trips
-/// losslessly (spec.md "Dates": datetimes are unit-engine values).
+/// The parseable numbat source for a stored value. Reuse the exact
+/// magnitude with the engine's unit expression; `render` rounds
+/// magnitudes for display. A datetime uses its full Zoned string.
 pub fn value_source(v: &Value) -> String {
     match v {
+        Value::Quantity(quantity) => {
+            let magnitude = scalar_source(quantity.unsafe_value().to_f64());
+            if quantity.unit().is_scalar() {
+                magnitude
+            } else {
+                format!("{magnitude} * ({})", quantity.unit())
+            }
+        }
         Value::DateTime(dt) => format!("datetime(\"{dt}\")"),
         other => render(other),
     }
@@ -244,8 +247,7 @@ pub fn value_source(v: &Value) -> String {
 /// month⁻¹`) into the sheet's slash form (`1200 /month`). Compound
 /// units, money rates (which the engine already prints with a
 /// slash), and anything whose unit stem is not a plain name pass
-/// through untouched; the result must stay parseable source, since
-/// totals and `&N` refs re-feed rendered values to the engine.
+/// through untouched.
 fn polish_rate(text: &str) -> String {
     let Some((value, unit)) = text.rsplit_once(' ') else {
         return text.to_string();
@@ -318,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn quantities_evaluate_and_render_as_source() {
+    fn quantities_render_in_the_evaluated_unit() {
         let b = bridge();
         let v = b.eval("5 kg + 300 g").expect("evaluates");
         assert_eq!(render(&v), "5300 g");
@@ -377,8 +379,6 @@ mod tests {
 
     #[test]
     fn rendered_rates_read_back_as_source() {
-        // totals and &N refs re-feed rendered values to the engine,
-        // so the polished display must parse back to the same value
         let b = bridge();
         let text = render(&b.eval("1200/month").expect("evaluates"));
         let v = b.eval(&format!("({text}) -> 1/day")).expect("reparses");

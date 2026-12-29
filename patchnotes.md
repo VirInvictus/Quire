@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v1.11.2 (2026-12-28): Preserve quantity precision and reject missing currency rates
+
+- Fixed (#71): quantity variables, line references, and totals, including
+  the selection sum, use the stored magnitude and units at full precision.
+- Fixed (#72): explicit currency expressions and assignments report a rate
+  error when rates are unavailable. The failed lines contribute no values
+  to later calculations.
+
 ## v1.11.1 (2026-12-28): Protect sheet files from silent data loss
 
 - Fixed (#68): saving a sheet that changed on disk reports the conflict

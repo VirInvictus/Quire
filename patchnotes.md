@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v1.11.1 (2026-12-28): Protect sheet files from silent data loss
+
+- Fixed (#68): saving a sheet that changed on disk reports the conflict
+  and keeps your unsaved edits in the buffer. Use Save As to keep both copies.
+- Fixed (#75): opening or reloading a file with invalid UTF-8 reports the
+  encoding error and preserves the current sheet.
+
 ## v1.11.0 (2026-12-18)
 
 - Internal (#48, #50): the evaluator split along its natural seams

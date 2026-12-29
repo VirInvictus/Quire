@@ -79,8 +79,9 @@ values `2,400`, `950`, and `3,350` live as you type.
   dimension-checked sum live - no temporary `total` line, no tags,
   the sheet untouched
 - Markdown structure (headings, lists, task checkboxes, emphasis,
-  `//` comments) as styled text; documents are plain UTF-8,
-  no lock-in
+  `//` comments) as styled text. Documents are plain UTF-8. If the file
+  changes on disk while you edit it, Quire keeps your edits in the buffer
+  and points you to Save As
 - Tab completes variable and unit names (acting only on a unique
   match)
 - The caret's line carries a subtle band, so you always know where

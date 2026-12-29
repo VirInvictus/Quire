@@ -571,7 +571,11 @@ answers column is the value column; the comments are the notes.
   references settle. Sheets are small; no incremental machinery in
   v1.
 - **Documents.** Plain UTF-8, no sidecar metadata. The app registers
-  the `.quire` extension but opens and saves any text file.
+  the `.quire` extension and can open other UTF-8 text files. Open or
+  automatic reload with invalid UTF-8 reports an error and preserves the
+  current sheet. If the bound file changes on disk while the sheet has
+  unsaved edits, an in-place save reports the conflict and keeps the
+  edits in the buffer. Save As to a different file preserves both copies.
 - **Fonts.** Bundled (OFL-licensed) for the numeric surface, with
   generic fallbacks. Nothing may assume an installed font. The
   numeric face is JetBrains Mono.

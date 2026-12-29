@@ -138,12 +138,20 @@ whole = total
 /// selection covers two or more answered lines, `None` otherwise.
 type SelectionSumFn = Box<dyn Fn(Option<String>)>;
 
+type ReloadCallback = Box<dyn Fn(Result<(), String>)>;
+
+struct BoundFile {
+    file: gio::File,
+    etag: Option<glib::GString>,
+}
+
 pub struct QuirePage {
     pub view: sourceview5::View,
     buffer: sourceview5::Buffer,
     renderer: AnswersRenderer,
-    file: RefCell<Option<gio::File>>,
+    file: RefCell<Option<BoundFile>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
+    on_reload: RefCell<Option<ReloadCallback>>,
     /// guard so the file monitor ignores the app's own writes
     loading: Cell<bool>,
     /// called after each evaluation burst with the fresh sheet index
@@ -210,6 +218,7 @@ impl QuirePage {
             renderer,
             file: RefCell::new(None),
             monitor: RefCell::new(None),
+            on_reload: RefCell::new(None),
             loading: Cell::new(false),
             on_reindex: RefCell::new(None),
             answers: RefCell::new(std::collections::HashMap::new()),
@@ -235,7 +244,7 @@ impl QuirePage {
         glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
             repaint.queue_draw()
         });
-        page.load(WELCOME_SHEET, None);
+        page.load(WELCOME_SHEET);
         page
     }
 
@@ -246,15 +255,13 @@ impl QuirePage {
 
     /// The document file backing this sheet, if saved or opened.
     pub fn file(&self) -> Option<gio::File> {
-        self.file.borrow().clone()
+        self.file.borrow().as_ref().map(|bound| bound.file.clone())
     }
 
     /// The sheet's display name: the file's basename or "Untitled".
     pub fn display_name(&self) -> String {
-        self.file
-            .borrow()
-            .as_ref()
-            .and_then(|f| f.basename())
+        self.file()
+            .and_then(|file| file.basename())
             .map(|b| b.to_string_lossy().to_string())
             .unwrap_or_else(|| "Untitled".to_string())
     }
@@ -263,9 +270,12 @@ impl QuirePage {
         self.buffer.is_modified()
     }
 
-    /// Replace the whole sheet with `text` against `file` (None =
-    /// untitled). Marks the buffer clean.
-    pub fn load(self: &Rc<Self>, text: &str, file: Option<gio::File>) {
+    /// Replace the current sheet with untitled text.
+    pub fn load(self: &Rc<Self>, text: &str) {
+        self.load_sheet(text, None);
+    }
+
+    fn load_sheet(self: &Rc<Self>, text: &str, file: Option<BoundFile>) {
         self.loading.set(true);
         self.buffer.set_text(text);
         // per-line format overrides belong to the OLD sheet's line
@@ -276,8 +286,8 @@ impl QuirePage {
         self.rebuild_ref_marks(text);
         self.buffer.set_modified(false);
         self.loading.set(false);
-        *self.file.borrow_mut() = file.clone();
-        self.watch(file.as_ref());
+        *self.file.borrow_mut() = file;
+        self.watch(self.file().as_ref());
         // set_text wiped every tag including the cursor band: the -1
         // reset forces refresh_cursor_line to re-apply at line 0
         self.cursor_line.set(-1);
@@ -293,51 +303,78 @@ impl QuirePage {
     /// Save the sheet to `file`; returns the IO error message on
     /// failure. Marks the buffer clean and moves the document there.
     pub fn save_to(self: &Rc<Self>, file: &gio::File) -> Result<(), String> {
+        const CONFLICT: &str = "The file changed on disk. Use Save As to keep your edits.";
+        let binding = self.file.borrow();
+        let expected_etag = match binding.as_ref().filter(|bound| bound.file.equal(file)) {
+            Some(bound) => Some(bound.etag.as_deref().ok_or(
+                "Quire could not verify the file’s revision. Use Save As to keep your edits.",
+            )?),
+            None => None,
+        };
+        if expected_etag.is_some() {
+            // GIO's replacement can create a missing file even when
+            // given an expected ETag. Check for a prior deletion too.
+            file.query_info(
+                "etag::value",
+                gio::FileQueryInfoFlags::NONE,
+                gio::Cancellable::NONE,
+            )
+            .map_err(|error| {
+                if error.matches(gio::IOErrorEnum::NotFound) {
+                    CONFLICT.into()
+                } else {
+                    error.to_string()
+                }
+            })?;
+        }
         let text = self
             .buffer
             .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true);
         self.loading.set(true);
-        let result = file
-            .replace_contents(
-                text.as_bytes(),
-                None,
-                false,
-                gio::FileCreateFlags::REPLACE_DESTINATION,
-                gio::Cancellable::NONE,
-            )
-            .map(|_| ())
-            .map_err(|e| e.to_string());
+        let result = file.replace_contents(
+            text.as_bytes(),
+            expected_etag,
+            false,
+            gio::FileCreateFlags::REPLACE_DESTINATION,
+            gio::Cancellable::NONE,
+        );
         self.loading.set(false);
+        drop(binding);
         match result {
-            Ok(()) => {
+            Ok(etag) => {
+                *self.file.borrow_mut() = Some(BoundFile {
+                    file: file.clone(),
+                    etag,
+                });
                 self.buffer.set_modified(false);
-                *self.file.borrow_mut() = Some(file.clone());
                 self.watch(Some(file));
                 Ok(())
             }
-            Err(message) => Err(message),
+            Err(error) if error.matches(gio::IOErrorEnum::WrongEtag) => Err(CONFLICT.into()),
+            Err(error) => Err(error.to_string()),
         }
     }
 
     /// Read `file` and load it; returns the IO error message on
     /// failure.
     pub fn open(self: &Rc<Self>, file: &gio::File) -> Result<(), String> {
-        let (bytes, _) = file
-            .load_contents(gio::Cancellable::NONE)
-            .map_err(|e| e.to_string())?;
-        let text = String::from_utf8_lossy(&bytes).to_string();
-        self.load(&text, Some(file.clone()));
+        let (text, bound) = read_sheet(file)?;
+        self.load_sheet(&text, Some(bound));
         Ok(())
     }
 
     /// Start a new empty sheet with no file behind it.
     pub fn reset_to_new(self: &Rc<Self>) {
-        self.load("", None);
+        self.load("");
+    }
+
+    pub fn set_on_reload(&self, callback: impl Fn(Result<(), String>) + 'static) {
+        *self.on_reload.borrow_mut() = Some(Box::new(callback));
     }
 
     /// Watch `file` for out-of-app writes: reload while the sheet is
     /// clean, stand down while dirty.
-    pub fn watch(self: &Rc<Self>, file: Option<&gio::File>) {
+    fn watch(self: &Rc<Self>, file: Option<&gio::File>) {
         let Some(file) = file else {
             *self.monitor.borrow_mut() = None;
             return;
@@ -360,28 +397,14 @@ impl QuirePage {
                     ) {
                         return;
                     }
-                    // a save's own events arrive asynchronously, after
-                    // `loading` cleared: when the file's bytes equal the
-                    // buffer's, the event is our own write, never an
-                    // external edit
-                    let file = page.file.borrow().clone();
-                    let Some(file) = file else { return };
-                    let matches_buffer = file
-                        .path()
-                        .and_then(|p| std::fs::read_to_string(p).ok())
-                        .is_some_and(|on_disk| {
-                            let buffer = page.buffer.text(
-                                &page.buffer.start_iter(),
-                                &page.buffer.end_iter(),
-                                true,
-                            );
-                            on_disk == buffer.as_str()
-                        });
-                    if matches_buffer {
-                        return;
-                    }
-                    if page.open(&file).is_ok() {
-                        page.renderer.queue_draw();
+                    let Some(file) = page.file() else { return };
+                    let result = page.reload_if_changed(&file);
+                    if let Some(callback) = page.on_reload.borrow().as_ref() {
+                        match result {
+                            Ok(false) => {}
+                            Ok(true) => callback(Ok(())),
+                            Err(error) => callback(Err(error)),
+                        }
                     }
                 });
                 *self.monitor.borrow_mut() = Some(monitor);
@@ -390,6 +413,24 @@ impl QuirePage {
                 *self.monitor.borrow_mut() = None;
             }
         }
+    }
+
+    fn reload_if_changed(self: &Rc<Self>, file: &gio::File) -> Result<bool, String> {
+        let (text, bound) = read_sheet(file)?;
+        let current = self
+            .buffer
+            .text(&self.buffer.start_iter(), &self.buffer.end_iter(), true);
+        // A save's own events arrive asynchronously. Keep the current
+        // buffer and its history if the disk still contains the same text.
+        if text == current.as_str() {
+            let mut binding = self.file.borrow_mut();
+            let revision_changed = binding.as_ref().is_some_and(|old| old.etag != bound.etag);
+            *binding = Some(bound);
+            return Ok(revision_changed);
+        }
+        self.load_sheet(&text, Some(bound));
+        self.renderer.queue_draw();
+        Ok(true)
     }
 
     /// Editing-key behaviors on the view: Tab completes the word
@@ -1197,6 +1238,22 @@ impl QuirePage {
     }
 }
 
+fn read_sheet(file: &gio::File) -> Result<(String, BoundFile), String> {
+    let (bytes, etag) = file
+        .load_contents(gio::Cancellable::NONE)
+        .map_err(|error| error.to_string())?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| "The file is not valid UTF-8.")?
+        .to_owned();
+    Ok((
+        text,
+        BoundFile {
+            file: file.clone(),
+            etag,
+        },
+    ))
+}
+
 /// Blocks the evaluation handler and opens an irreversible action
 /// around the renumber splices; both restored on drop, so a panic
 /// mid-splice cannot leave the sheet blocked forever.
@@ -1227,7 +1284,102 @@ impl Drop for RefSpliceGuard<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::WELCOME_SHEET;
+    use super::{QuirePage, WELCOME_SHEET, gio, glib};
+    use gtk4::prelude::*;
+    use std::cell::RefCell;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    #[ignore = "requires a GTK display and an isolated GSettings profile"]
+    fn document_open_reload_and_save_preserve_both_copies() {
+        gtk4::init().unwrap();
+        crate::settings::install();
+        struct TempDir(PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = TempDir(glib::mkdtemp(std::env::temp_dir().join("quire-doc-XXXXXX")).unwrap());
+        let path = dir.0.join("sheet.quire");
+        let invalid_path = dir.0.join("legacy.txt");
+        let file = gio::File::for_path(&path);
+        let invalid_file = gio::File::for_path(&invalid_path);
+        let valid = "2 + 2 // café\n";
+        let invalid = b"2 + 2 // caf\xe9\n";
+        fs::write(&path, valid).unwrap();
+        fs::write(&invalid_path, invalid).unwrap();
+
+        let page = QuirePage::new();
+        let buffer = page.buffer();
+        let text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        page.open(&file).unwrap();
+        assert!(page.open(&invalid_file).unwrap_err().contains("UTF-8"));
+        assert!(page.file().unwrap().equal(&file));
+        assert_eq!(text(), valid);
+        assert_eq!(fs::read(&invalid_path).unwrap(), invalid);
+        page.save_to(&file).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), valid.as_bytes());
+
+        let reloads = Rc::new(RefCell::new(Vec::new()));
+        let observed = reloads.clone();
+        page.set_on_reload(move |result| observed.borrow_mut().push(result));
+        let wait_for_reload = |success: bool| {
+            let context = glib::MainContext::default();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let mut results = reloads.borrow_mut();
+                if let Some(index) = results.iter().position(|result| result.is_ok() == success) {
+                    return results.remove(index);
+                }
+                drop(results);
+                assert!(
+                    Instant::now() < deadline,
+                    "file monitor did not report a reload"
+                );
+                context.iteration(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        fs::write(&path, invalid).unwrap();
+        assert!(wait_for_reload(false).unwrap_err().contains("UTF-8"));
+        assert_eq!(text(), valid);
+        assert_eq!(fs::read(&path).unwrap(), invalid);
+        assert!(page.file().unwrap().equal(&file));
+
+        let external = "9 + 1 // external\n";
+        fs::write(&path, external).unwrap();
+        wait_for_reload(true).unwrap();
+        assert_eq!(text(), external);
+        buffer.insert(&mut buffer.end_iter(), "6 + 7\n");
+        page.save_to(&file).unwrap();
+        buffer.insert(&mut buffer.end_iter(), "8 + 9\n");
+        page.save_to(&file).unwrap();
+        assert!(!page.is_modified());
+
+        buffer.insert(&mut buffer.end_iter(), "3 + 2\n");
+        fs::write(&path, "40 + 2\n").unwrap();
+        assert!(page.save_to(&file).unwrap_err().contains("Use Save As"));
+        assert!(page.is_modified());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "40 + 2\n");
+        let copy = dir.0.join("copy.quire");
+        page.save_to(&gio::File::for_path(&copy)).unwrap();
+        assert_eq!(fs::read_to_string(&copy).unwrap(), text().as_str());
+        assert!(!page.is_modified());
+
+        buffer.insert(&mut buffer.end_iter(), "5 + 6\n");
+        fs::remove_file(&copy).unwrap();
+        assert!(
+            page.save_to(&gio::File::for_path(&copy))
+                .unwrap_err()
+                .contains("Use Save As")
+        );
+        assert!(!copy.exists());
+        assert!(page.is_modified());
+    }
 
     /// The tour must evaluate clean: an error cell on the starter
     /// page is a broken first impression, and a silent regression in

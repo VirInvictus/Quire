@@ -9,7 +9,14 @@ Quire: a Soulver-style notepad calculator for Linux. Plain-text
 sheets, per-line live results in a right-hand column. Portfolio piece,
 public, MIT.
 
-## Where this stands (updated 2026-12-18, v1.11.0)
+## Document revisions
+
+Open and monitor reload validate UTF-8 before changing the buffer or
+file binding. The binding carries the GIO ETag from the last read or save.
+Saving back to that file passes its ETag to GIO. A conflict leaves the
+buffer and binding intact and points to Save As.
+
+## Where this stands (updated 2026-12-28, v1.11.1)
 
 v1.11.0 is the refactor batch (#48, #50): eval.rs split into
 eval/{mod,tags,mixed,bridge,codegen,scalar}.rs (mod.rs holds the

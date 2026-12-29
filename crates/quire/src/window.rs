@@ -388,6 +388,17 @@ impl QuireWindow {
 
     fn wire_title_tracking(&self) {
         self.update_title();
+        let page = Rc::downgrade(&self.page);
+        let title = self.title.downgrade();
+        self.page.set_on_reload(move |result| {
+            let (Some(page), Some(title)) = (page.upgrade(), title.upgrade()) else {
+                return;
+            };
+            match result {
+                Ok(()) => title.set_text(&page.display_name()),
+                Err(message) => title.set_text(&format!("Reload failed: {message}")),
+            }
+        });
         let win = self.clone();
         self.page
             .buffer()
@@ -467,7 +478,7 @@ impl QuireWindow {
                 .iter()
                 .find(|(name, _)| name.to_lowercase() == id)
             {
-                page.load(sheet, None);
+                page.load(sheet);
                 // set_text on a clean buffer emits no modified signal,
                 // so the title must be told directly
                 win.update_title();

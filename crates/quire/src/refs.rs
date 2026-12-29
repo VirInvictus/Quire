@@ -10,10 +10,8 @@
 //!
 //! - A referenced line's identity is a GtkTextMark, never a text
 //!   diff. The GTK layer keeps one invisible right-gravity mark per
-//!   referenced line (deduplicated); marks ride every edit -
-//!   insert, delete, paste, undo, redo - inside the buffer's btree,
-//!   and reading them fires no signals, so a rewrite can never
-//!   re-arm the pipeline that caused it. Right gravity anchors the
+//!   referenced line (deduplicated). Marks ride inserts, deletes,
+//!   and pastes inside the buffer's btree. Right gravity anchors the
 //!   mark to the CONTENT: a line inserted at the target's start
 //!   pushes the mark down with it, which is refs-follow-content.
 //! - Each mark carries a `label`: the digits the affected `&N`
@@ -21,11 +19,10 @@
 //!   actual positions and emits exactly the rewrites needed to make
 //!   the text agree with reality; after one pass the two agree, so
 //!   the pass is idempotent.
-//! - Rewrites are applied blocked (the changed handler never sees
-//!   them) and inside an irreversible action (they are not undo
-//!   units), so undo/redo of the user's edit moves the marks back
-//!   and the next pass converges the digits back. No fight is
-//!   possible.
+//! - The editor applies rewrites with the evaluation handler blocked
+//!   before GTK closes the user's action. Undo and redo restore the
+//!   edit with the generated digits. The editor then rebuilds the
+//!   marks from that text.
 //! - A mark whose label names a line the sheet does not have yet (a
 //!   forward reference) is created `clamped` to the last line and
 //!   stays inert: it rewrites nothing until the line is born, then
@@ -626,13 +623,11 @@ f(a) = &2 + a
     }
 
     #[test]
-    fn undo_reverts_the_digits() {
+    fn deleting_an_inserted_line_reverts_the_digits() {
         let mut sheet = Sheet::new("5 + 5\n&1 * 3\n");
         sheet.insert_lines(1, 1);
         sheet.settle();
         assert_eq!(sheet.line(3), "&2 * 3");
-        // the user's undo: the inserted line goes away, marks ride
-        // back, the next pass converges the digits back
         sheet.delete_lines(1, 1);
         sheet.settle();
         assert_eq!(sheet.line(2), "&1 * 3");

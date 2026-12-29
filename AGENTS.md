@@ -16,7 +16,7 @@ file binding. The binding carries the GIO ETag from the last read or save.
 Saving back to that file passes its ETag to GIO. A conflict leaves the
 buffer and binding intact and points to Save As.
 
-## Where this stands (updated 2026-12-28, v1.11.2)
+## Where this stands (updated 2026-12-28, v1.11.3)
 
 v1.11.0 is the refactor batch (#48, #50): eval.rs split into
 eval/{mod,tags,mixed,bridge,codegen,scalar}.rs (mod.rs holds the
@@ -274,14 +274,12 @@ value accumulating under Unreleased.
   the fire-and-forget build-wire-present-drop shape (what the close
   guard does) shipped dead buttons. 1.4.3 anchors the state to the
   dialog window; dropping the Alert value after `present` is safe.
-- Programmatic sheet-text rewrites have exactly one sanctioned
-  shape (the self-updating refs in refs.rs + page.rs): identity in
-  GtkTextMarks, never text diffs; splices applied with the
-  evaluation handler blocked inside begin_irreversible_action. A
-  rewrite that fires `changed` re-enters this pipeline and cascades
-  (three stripped attempts prove it). set_text collapses every mark
-  to offset 0: every load path must rebuild the mark set (load()
-  does).
+- Self-updating refs (refs.rs and page.rs) use GtkTextMarks for line
+  identity. Apply digit splices in `end-user-action` before GTK closes
+  the undo group, with the evaluation handler blocked to avoid a
+  cascade. Rebuild the marks from the buffer after GTK replays undo
+  or redo. Loads also rebuild the marks because `set_text` collapses
+  them to offset 0.
 - Recurrence phrases ride the unit bridge (spec.md "Recurring
   amounts"): `quarter` registers at startup beside the prelude
   (`@aliases(quarters)` + `unit quarter: Time = 3 months`), and the

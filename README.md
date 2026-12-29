@@ -54,7 +54,8 @@ values `2,400`, `950`, and `3,350` live as you type.
   re-evaluates until forward references settle, so a summary line
   at the top can cite the derivation at the bottom. Moving the
   caret onto a reference bands its target line, and sitting on a
-  referenced line tints the tokens pointing at it
+  referenced line tints the tokens pointing at it. Undo and redo
+  keep the edit and its automatic renumbering together
 - Dates: `tomorrow`, `90 minutes from now`, `3 weeks from today`
 - Recurring amounts: `$1200/month`, `60/quarter` answer as rates that
   keep their period, add across periods, and total dimension-checked

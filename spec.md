@@ -257,8 +257,9 @@ line, above or below.
 
 **Self-updating.** The app keeps `&N` tokens pointing at their line:
 when lines are inserted, deleted, or pasted so that a referenced line
-moves, the app rewrites the affected tokens (in place, as one edit)
-so each still names the line it targeted. The rewritten number is
+moves, the app rewrites the affected tokens in place so each still
+names the line it targeted. Undo and redo keep each structural edit
+together with its generated renumbering. The rewritten number is
 always the referenced line's true position; a ref whose target line
 is deleted entirely follows the line that takes its place. Loading a
 sheet never rewrites anything - refs read exactly as authored until a
@@ -605,8 +606,9 @@ answers column is the value column; the comments are the notes.
   cases.
 - An adversarial corpus: malformed, hostile, and pathological sheets
   must evaluate without panicking, errors contained to their lines.
-- `quire`: the model layer is tested headlessly. Visual acceptance is
-  a human display pass, not CI.
+- `quire`: the model layer is tested headlessly. The opt-in GTK tests
+  exercise document operations and undo history on a scratch display
+  with an isolated GSettings profile.
 
 ## VERSION
 

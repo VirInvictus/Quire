@@ -2,7 +2,10 @@
 
 A Soulver-style notepad calculator for Linux. Notes and math share one
 plain-text sheet: you write, and every expression answers on its own
-line in a results column down the right edge.
+line in a results column down the right edge. Use variables, user-defined
+functions, units, currencies, date calculations, recurring amounts and
+self-updating references. Inspect how an answer was calculated with the
+step-by-step breakdown.
 
 <p align="center">
   <img src="data/screenshots/quire-dark.png" alt="Quire: the welcome sheet with live answers in a right-hand column" width="880">
